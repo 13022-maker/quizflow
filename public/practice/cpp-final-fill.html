@@ -293,6 +293,21 @@ async function saveRemote(){if(!db||!uid)return;try{await db.doc("subs/"+uid).se
     db.collection("subs").onSnapshot(snap=>{clearTimeout(timer);remote=snap.docs.map(x=>x.data()).filter(o=>o&&Array.isArray(o.a));paintClass()},()=>clearTimeout(timer));}
 }catch(e){}})();
 
+/* ---- 偵錯模式（網址加 ?debug=1 才出現，學生平常看不到）：記錄作答格收到的所有輸入事件，
+   用來查不同手機鍵盤是怎麼把剪貼簿內容送進來的 ---- */
+if(/[?&]debug=1/.test(location.search)){
+  const box=document.createElement("div");
+  box.style.cssText="position:fixed;left:0;right:0;bottom:0;max-height:45vh;overflow:auto;background:#000;color:#0f0;font:12px/1.4 monospace;padding:8px;z-index:99;white-space:pre-wrap";
+  const head=`UA: ${navigator.userAgent}\n`;box.textContent=head;document.body.appendChild(box);
+  let t0=0;const log=(e,extra)=>{const el=e.target;if(!(el&&el.matches&&el.matches("input[data-q]")))return;const now=performance.now();if(!t0||now-t0>3000)t0=now;
+    const line=`+${Math.round(now-t0)}ms ${e.type}`+(e.inputType!==undefined?` it=${e.inputType}`:"")+(e.data!==undefined?` data=${JSON.stringify(e.data)}`:"")
+      +(e.isComposing!==undefined?` comp=${e.isComposing}`:"")+(e.keyCode!==undefined?` key=${JSON.stringify(e.key)}/${e.keyCode}`:"")+(e.cancelable?" cancelable":"")+` val=${JSON.stringify(el.value)}`;
+    box.textContent=head+(box.textContent.slice(head.length).split("\n").filter(Boolean).slice(-40).concat(line).join("\n"));
+    if(e.type==="input")setTimeout(()=>{box.textContent+=`\n   → 處理後 val=${JSON.stringify(el.value)}`;box.scrollTop=1e9},0);
+    box.scrollTop=1e9};
+  ["keydown","keyup","beforeinput","input","compositionstart","compositionupdate","compositionend","paste","drop","focus","blur","select","contextmenu"]
+    .forEach(t=>window.addEventListener(t,log,true));
+}
 prog();paintSheet();paintClass();route();
 }
 </script>
