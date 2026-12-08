@@ -70,6 +70,13 @@ textarea{width:100%;min-height:90px;font:14px "JetBrains Mono",monospace;padding
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin-bottom:12px}
 .kpis div{background:var(--code);border-radius:12px;padding:12px}.kpis b{display:block;font:700 30px "Space Grotesk"}
 .empty{padding:20px;text-align:center;color:var(--mute);border:2px dashed var(--line);border-radius:12px}
+.kp{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--card);border-top:2px solid var(--line);padding:8px 6px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -6px 20px rgba(0,0,0,.15);user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.kp[hidden]{display:none}.kp .row{display:flex;gap:5px;justify-content:center;margin:5px auto;max-width:640px}
+.kp button{flex:1;min-width:0;min-height:44px;padding:0;border-radius:8px;border:1px solid var(--line);background:var(--code);color:var(--ink);font:600 18px "JetBrains Mono",monospace}
+.kp button.w{flex:1.6;font:600 14px "Noto Sans TC",sans-serif}.kp button.on{background:var(--ink);color:var(--bg)}
+.kp .cur{text-align:center;font-size:13px;color:var(--mute)}
+.blank input.active{border:2px solid var(--pink);border-style:solid}
+body.kp-open{padding-bottom:290px}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.on{opacity:1}
 .scroll{overflow-x:auto}
@@ -87,7 +94,7 @@ textarea{width:100%;min-height:90px;font:14px "JetBrains Mono",monospace;padding
 <main>
 <section id="v-practice" class="band"><div class="wrap">
   <h1>程式語言實習・期末考類似題填充練習</h1>
-  <p class="lead">25 題，每題 4 分，每格依比例給分。題目和期末考同一個觀念，數字和陷阱換過。答案只填結果，不用寫單位或引號。可貼到 <a href="https://www.onlinegdb.com/online_c++_compiler">OnlineGDB</a> 執行驗證。</p>
+  <p class="lead">25 題，每題 4 分，每格依比例給分。題目和期末考同一個觀念，數字和陷阱換過。答案只填結果，不用寫單位或引號，用畫面下方跳出的按鍵輸入。可貼到 <a href="https://www.onlinegdb.com/online_c++_compiler">OnlineGDB</a> 執行驗證。</p>
   <div id="qs"></div>
   <div class="actions"><button id="submit">交卷並看儀表板</button><button class="ghost" id="reset">清空重作</button></div>
   <p class="muted">作答內容只存在這台裝置的瀏覽器。</p>
@@ -126,7 +133,7 @@ textarea{width:100%;min-height:90px;font:14px "JetBrains Mono",monospace;padding
 {
 const TOPICS={op:"運算子",arr:"陣列與指標",sel:"選擇結構",loop:"迴圈",lib:"亂數與函式庫"};
 const Q=[
-{t:"arr",s:1,p:"下列程式會產生編譯錯誤，因為陣列名稱代表首元素的 {0}，不能用 = 指定字串。",c:'char s[5];\ns = "dog";',a:[["位址","地址","address","記憶體位址","位置"]],e:"陣列名稱是首元素的位址（常數），不能被指定。要在宣告時給初值 char s[5]=\"dog\"; 或用 strcpy。"},
+{t:"arr",s:1,p:"下列程式會產生編譯錯誤，因為陣列名稱代表首元素的 {0}（用英文作答），不能用 = 指定字串。",c:'char s[5];\ns = "dog";',a:[["位址","地址","address","記憶體位址","位置"]],e:"陣列名稱是首元素的位址（常數），不能被指定。要在宣告時給初值 char s[5]=\"dog\"; 或用 strcpy。"},
 {t:"arr",s:2,p:"宣告後 a[3] 的值為 {0}。",c:"int a[6] = {4, 5};",a:[["0"]],e:"初值沒給滿的元素自動補 0：{4,5,0,0,0,0}。"},
 {t:"op",s:3,p:"執行後 a 的值為 {0}。",c:"int a = (15 - 9) != (18 / 3);",a:[["0"]],e:"6 != 6 為假，關係運算結果是 0。"},
 {t:"sel",s:4,p:"輸出結果為 {0}。",c:'int a = 3;\nif (a = 0)\n    cout << "X";\nelse\n    cout << "Y";',a:[["Y","y"]],e:"a = 0 是「指定」，括號的值是 0（假），所以走 else 印 Y。和期末考第 4 題相反：指定 10 是真，指定 0 是假。"},
@@ -149,7 +156,7 @@ const Q=[
 {t:"loop",s:21,p:"輸出 c 的值為 {0}。",c:"int a, b, c = 0;\nfor (a = 2; a <= 20; a += 2)\n    for (b = 1; b <= 10; b++)\n        if (a == b) c++;\ncout << c;",a:[["5"]],e:"a 是 2～20 的偶數，但 b 只到 10，只有 a = 2,4,6,8,10 配得到，c = 5。"},
 {t:"op",s:22,p:"執行後 a 的值為 {0}。",c:"int a = 6;\na *= 3;\na -= 4;\na = a % 5;",a:[["4"]],e:"6 → 18 → 14 → 14 % 5 = 4。"},
 {t:"sel",s:23,p:"輸出結果為 {0}。",c:'if (3 > 8 && 2 < 5)\n    cout << "P";\nelse\n    cout << "Q";',a:[["Q","q"]],e:"3 > 8 為假，&& 短路直接為假，印 Q。"},
-{t:"arr",s:24,p:"陣列註標必須是 {0} 型態；int a[10] 的最後一個元素是 a[{1}]。",c:"",a:[["整數","int","integer","整數型態"],["9"]],e:"註標必為整數，從 0 開始，10 個元素最後是 a[9]。"},
+{t:"arr",s:24,p:"陣列註標必須是 {0} 型態（填 C++ 型態名稱）；int a[10] 的最後一個元素是 a[{1}]。",c:"",a:[["整數","int","integer","整數型態"],["9"]],e:"註標必為整數，從 0 開始，10 個元素最後是 a[9]。"},
 {t:"op",s:25,p:"執行後 a = {0}，b = {1}。",c:"int a, b;\nb = 10 - (a = 2 * 3);",a:[["6"],["4"]],e:"括號內先把 6 存進 a，括號的值是 6，b = 10 − 6 = 4。"}
 ];
 const $=id=>document.getElementById(id);
@@ -168,31 +175,36 @@ $("qs").innerHTML=Q.map((q,qi)=>{
   return `<article class="q" id="q${qi+1}"><div class="qh"><span class="num">${qi+1}.</span><span class="tag">${TOPICS[q.t]}</span><span class="tag">對應期末考第 ${q.s} 題</span></div>
   <div>${p}</div>${q.c?`<pre><code>${esc(q.c)}</code></pre>`:""}<div class="fb" id="fb${qi}"></div></article>`}).join("");
 const inputs=[...document.querySelectorAll("#qs input")];
-// 作答格禁止貼上、拖放（要自己打出答案）；座號姓名與教師貼成績碼的欄位不受影響。
-// iPhone 會觸發 paste 事件；Android 鍵盤（Samsung 鍵盤、Gboard）的剪貼簿是用鍵盤直接「打入」文字，
-// 甚至接在組字中的字後面，不會有 paste 事件。所以不管是否在組字中，每次輸入都檢查：
-//   1. 單次輸入就多出 2 個字以上 → 視為貼上
-//   2. 80 毫秒內連續多出 4 個字以上（鍵盤逐字快速送入）→ 視為貼上，人手打不到這麼快
-// 注音、拼音選字時字數是變少（ㄨㄟˋ → 位），不受影響。
-{
-  const qsBox=$("qs"),last=new WeakMap(),burst=new WeakMap();
-  const isAns=t=>!!(t&&t.matches&&t.matches("input[data-q]"));
-  const block=()=>toast("答案要自己打，不能貼上");
-  ["paste","drop"].forEach(ev=>qsBox.addEventListener(ev,e=>{if(isAns(e.target)){e.preventDefault();block()}},true));
-  qsBox.addEventListener("focusin",e=>{if(isAns(e.target)){last.set(e.target,e.target.value);burst.delete(e.target)}});
-  qsBox.addEventListener("beforeinput",e=>{if(!isAns(e.target))return;const t=e.inputType||"";
-    if(/^insertFrom(Paste|Drop)/.test(t)||(t==="insertText"&&!e.isComposing&&(e.data||"").length>1)){e.preventDefault();block()}},true);
-  // 在存答案的 input 監聽之前執行（capture），被退回的內容不會存進作答紀錄
-  qsBox.addEventListener("input",e=>{const el=e.target;if(!isAns(el))return;
-    const prev=last.has(el)?last.get(el):"",grew=el.value.length-prev.length,now=Date.now();
-    let revertTo=null;
-    if(grew>1)revertTo=prev;
-    else if(grew>0){let b=burst.get(el);if(!b||now-b.t0>80){b={t0:now,base:prev,n:0};burst.set(el,b)}b.n+=grew;if(b.n>=4)revertTo=b.base}
-    if(revertTo!==null){el.value=revertTo;last.set(el,revertTo);burst.delete(el);e.stopImmediatePropagation();
-      el.blur();setTimeout(()=>el.focus(),0); // 重新聚焦讓鍵盤結束組字，避免它把貼上的內容再送一次
-      ans[el.dataset.q][el.dataset.i]=revertTo;store.set("qf_ans",ans);prog();block();return}
-    last.set(el,el.value)},true);
-}
+// 作答格改用頁面自己的按鍵輸入，不叫出手機鍵盤（readonly + inputmode=none）。
+// 手機鍵盤沒打開，它的剪貼簿（Samsung、OPPO、小米、vivo 等各家做法不同）就用不到；
+// readonly 也讓長按「貼上」、拖放失效。桌機實體鍵盤一次只收一個可見字元，Ctrl/⌘ 組合鍵（含貼上）一律不收。
+const kp=document.createElement("div");kp.className="kp";kp.hidden=true;kp.setAttribute("role","group");kp.setAttribute("aria-label","作答按鍵");
+const KROWS=[["1","2","3","4","5","6","7","8","9","0"],["q","w","e","r","t","y","u","i","o","p"],["a","s","d","f","g","h","j","k","l","."],["⇧","z","x","c","v","b","n","m","⌫"],["?",":","<",">","-","清除","下一格","完成"]];
+kp.innerHTML='<div class="cur" id="kpcur"></div>'+KROWS.map(r=>`<div class="row">${r.map(k=>`<button type="button" data-k="${esc(k)}" class="${k.length>1?"w":""}" aria-label="${k==="⌫"?"刪除":k==="⇧"?"大寫":esc(k)}">${esc(k)}</button>`).join("")}</div>`).join("");
+document.body.appendChild(kp);
+let active=null,shift=false;
+const setVal=(el,v)=>{el.value=v;el.dispatchEvent(new Event("input",{bubbles:true}))};
+const paintShift=()=>{kp.querySelectorAll("button[data-k]").forEach(b=>{const k=b.dataset.k;if(/^[a-z]$/.test(k))b.textContent=shift?k.toUpperCase():k;if(k==="⇧")b.classList.toggle("on",shift)})};
+const activate=el=>{if(active)active.classList.remove("active");active=el;if(!el){kp.hidden=true;document.body.classList.remove("kp-open");return}
+  el.classList.add("active");kp.hidden=false;document.body.classList.add("kp-open");$("kpcur").textContent=el.getAttribute("aria-label");
+  setTimeout(()=>el.scrollIntoView({block:"center",behavior:"smooth"}),0)};
+const press=k=>{if(!active)return;const v=active.value;
+  if(k==="⌫")setVal(active,v.slice(0,-1));else if(k==="清除")setVal(active,"");
+  else if(k==="⇧"){shift=!shift;paintShift()}
+  else if(k==="下一格"){const i=inputs.indexOf(active);activate(inputs[(i+1)%inputs.length]);active.focus({preventScroll:true})}
+  else if(k==="完成"){active.blur();activate(null)}
+  else if(v.length<20){setVal(active,v+(shift&&/^[a-z]$/.test(k)?k.toUpperCase():k));if(shift){shift=false;paintShift()}}};
+// pointerdown 時 preventDefault，按鍵不會搶走作答格的焦點
+kp.addEventListener("pointerdown",e=>{if(e.target.closest("button"))e.preventDefault()});
+kp.addEventListener("click",e=>{const b=e.target.closest("button[data-k]");if(b)press(b.dataset.k)});
+inputs.forEach(el=>{el.readOnly=true;el.setAttribute("inputmode","none");el.setAttribute("aria-readonly","false");
+  el.addEventListener("focus",()=>activate(el));el.addEventListener("click",()=>activate(el));
+  // 桌機實體鍵盤：只收單一可見字元，不收任何組合鍵
+  el.addEventListener("keydown",e=>{if(e.ctrlKey||e.metaKey||e.altKey)return e.key.toLowerCase()==="v"?(e.preventDefault(),toast("答案要自己打，不能貼上")):undefined;
+    if(e.key==="Backspace"){e.preventDefault();press("⌫")}else if(e.key==="Enter"){e.preventDefault();press("下一格")}
+    else if(e.key==="Escape"){press("完成")}else if(e.key.length===1&&e.key!==" "){e.preventDefault();if(active===el&&el.value.length<20)setVal(el,el.value+e.key)}})});
+["paste","drop","cut"].forEach(ev=>$("qs").addEventListener(ev,e=>{if(e.target.matches("input[data-q]")){e.preventDefault();toast("答案要自己打，不能貼上")}},true));
+document.addEventListener("pointerdown",e=>{if(active&&!kp.contains(e.target)&&!e.target.matches("input[data-q]"))activate(null)});
 inputs.forEach(el=>{el.value=ans[el.dataset.q][el.dataset.i]||"";el.addEventListener("input",()=>{ans[el.dataset.q][el.dataset.i]=el.value;store.set("qf_ans",ans);prog()})});
 ["seat","name"].forEach(k=>$(k).addEventListener("input",()=>store.set("qf_"+k,$(k).value)));
 
