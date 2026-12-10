@@ -5,6 +5,9 @@ import { notFound } from 'next/navigation';
 import { QuizEditor } from '@/features/quiz/QuizEditor';
 import { db } from '@/libs/DB';
 import { isProOrAbove } from '@/libs/Plan';
+import { countPublishedQuizzes } from '@/libs/pricingNavQuery';
+import { getSimpleUnlocks } from '@/libs/uiMode';
+import { getUiMode } from '@/libs/uiModeServer';
 import { questionSchema, quizSchema } from '@/models/Schema';
 
 export async function generateMetadata({
@@ -31,7 +34,7 @@ export default async function EditQuizPage({
   searchParams,
 }: {
   params: { id: string };
-  searchParams: { ai?: string; prefill?: string };
+  searchParams: { ai?: string; prefill?: string; share?: string };
 }) {
   const { userId } = await auth();
   if (!userId) {
@@ -92,6 +95,21 @@ export default async function EditQuizPage({
   const autoOpenAI = searchParams.ai === '1';
   // 來自市集 CTA → createQuiz redirect 帶過來的主題,優先於 description 推導
   const aiPrefill = searchParams.prefill;
+  const autoOpenShare = searchParams.share === '1';
+
+  // 精簡版：依實際出卷份數決定匯出 Word / Live Mode 是否已解鎖
+  const uiMode = await getUiMode(userId);
+  const simpleMode = uiMode === 'simple';
+  let simpleUnlocks = { wordExport: false, liveMode: false };
+  if (simpleMode) {
+    const unlocked = getSimpleUnlocks(await countPublishedQuizzes(userId))
+      .filter(u => u.unlocked)
+      .map(u => u.key);
+    simpleUnlocks = {
+      wordExport: unlocked.includes('word-export'),
+      liveMode: unlocked.includes('live-mode'),
+    };
+  }
 
   return (
     <QuizEditor
@@ -100,6 +118,9 @@ export default async function EditQuizPage({
       isPro={isPro}
       autoOpenAI={autoOpenAI}
       aiPrefill={aiPrefill}
+      autoOpenShare={autoOpenShare}
+      simpleMode={simpleMode}
+      simpleUnlocks={simpleUnlocks}
     />
   );
 }

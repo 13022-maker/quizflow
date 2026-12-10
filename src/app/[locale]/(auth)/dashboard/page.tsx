@@ -9,7 +9,9 @@ import { TemplateB } from '@/features/dashboard/templates/TemplateB';
 import type { DashboardData } from '@/features/dashboard/templates/types';
 import { TrialBanner } from '@/features/dashboard/TrialBanner';
 import { CreateQuizWithAIButton } from '@/features/quiz/CreateQuizWithAIButton';
+import { SimpleHome } from '@/features/simple/SimpleHome';
 import { db } from '@/libs/DB';
+import { getUiMode } from '@/libs/uiModeServer';
 import { quizSchema, responseSchema } from '@/models/Schema';
 
 export const dynamic = 'force-dynamic';
@@ -121,6 +123,22 @@ export default async function DashboardIndexPage() {
     totalResponses,
     avgScorePercent,
   };
+
+  const uiMode = await getUiMode(userId);
+
+  if (uiMode === 'simple') {
+    return (
+      <>
+        <CheckoutSuccessBanner />
+        {userId && (
+          <div className="mx-auto mb-4 max-w-3xl px-4">
+            <AiQuotaBanner userId={userId} />
+          </div>
+        )}
+        <SimpleHome data={dashboardData} />
+      </>
+    );
+  }
 
   return (
     <>
