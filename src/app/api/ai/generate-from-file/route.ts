@@ -15,6 +15,7 @@ import { QUIZ_MODEL_OPTIONS, type QuizModelChoice } from '@/lib/ai/quizModelOpti
 import { buildSingleAnswerRule } from '@/lib/ai/singleAnswerPrompt';
 import { canUseClaude, FREE_AI_UNAVAILABLE_MESSAGE } from '@/lib/ai/textModel';
 import { ensureCodeSnippets } from '@/lib/codeBlock';
+import { buildMarkdownDocumentPrompt, isMarkdownFileName, parseMarkdownText } from '@/libs/markdownUpload';
 import { resolvePdfPageRange } from '@/libs/pdfPageLimit';
 
 export const runtime = 'nodejs';
@@ -215,11 +216,13 @@ export async function POST(request: Request) {
   const firstExt = getExt(firstFile);
   const isImage = IMAGE_EXT_SET.has(firstExt);
   const isPDF = firstExt === 'pdf';
-  const isAudio = isAudioFile(firstFile);
+  // Markdown 以副檔名判斷（瀏覽器回報的 MIME 不可靠），要排在音檔判斷之前
+  const isMarkdown = isMarkdownFileName(firstFile.name);
+  const isAudio = !isMarkdown && isAudioFile(firstFile);
 
-  if (!isImage && !isPDF && !isAudio) {
+  if (!isImage && !isPDF && !isAudio && !isMarkdown) {
     return NextResponse.json(
-      { error: '支援 PDF、圖片、音檔格式。Word 請另存 PDF 後上傳' },
+      { error: '支援 PDF、Markdown（.md）、圖片、音檔格式。Word 請另存 PDF 後上傳' },
       { status: 400 },
     );
   }
@@ -227,7 +230,7 @@ export async function POST(request: Request) {
   // 多檔只允許全部都是圖片；PDF / 音檔僅處理第一個
   if (uploaded.length > 1 && !uploaded.every(f => IMAGE_EXT_SET.has(getExt(f)))) {
     return NextResponse.json(
-      { error: '多檔上傳僅支援圖片格式（PDF / 音檔請單檔上傳）' },
+      { error: '多檔上傳僅支援圖片格式（PDF / Markdown / 音檔請單檔上傳）' },
       { status: 400 },
     );
   }
@@ -240,8 +243,8 @@ export async function POST(request: Request) {
     .filter(Boolean)
     .join(',\n') || TYPE_EXAMPLES.mc;
 
-  // 音檔用聽力題專用 prompt，文件 / 圖片用一般 prompt
-  const prompt = isAudio
+  // 音檔用聽力題專用 prompt，文件 / 圖片 / Markdown 用一般 prompt
+  let prompt = isAudio
     ? `請聽取以上音檔內容，根據音檔生成聽力測驗題。
 
 難度：${diffLabel}
@@ -360,7 +363,14 @@ ${hasListening ? '單選題（mc）與聽力題（listening）' : '單選題（m
 
   const media: { mimeType: string; base64: string }[] = [];
 
-  if (isAudio) {
+  if (isMarkdown) {
+    // Markdown 是純文字：不送多模態素材，內容直接接在出題指令前面
+    const parsed = parseMarkdownText(await firstFile.text());
+    if (!parsed.ok) {
+      return NextResponse.json({ error: parsed.error }, { status: 400 });
+    }
+    prompt = buildMarkdownDocumentPrompt(parsed.text, prompt);
+  } else if (isAudio) {
     const arrayBuffer = await firstFile.arrayBuffer();
     media.push({
       mimeType: audioMimeMap[firstExt] || firstFile.type || 'audio/mpeg',

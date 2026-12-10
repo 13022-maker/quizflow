@@ -103,6 +103,8 @@ const FILE_EMOJIS: Record<string, string> = {
   pdf: '📕',
   doc: '📘',
   docx: '📘',
+  md: '📝',
+  markdown: '📝',
   jpg: '🖼',
   jpeg: '🖼',
   png: '🖼',
@@ -319,7 +321,7 @@ export default function AIQuizModal({ defaultTopic, onImport, onClose, isPro }: 
     const nonImage = incoming.find(f => !isImageFile(f));
 
     if (nonImage) {
-      // 單檔模式：PDF / 音檔
+      // 單檔模式：PDF / Markdown / 音檔
       setPdfPageCount(null);
       setChapters([]);
       setFiles([nonImage]);
@@ -1018,7 +1020,7 @@ export default function AIQuizModal({ defaultTopic, onImport, onClose, isPro }: 
                 ref={fileRef}
                 type="file"
                 multiple
-                accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.mp3,.wav,.m4a,.ogg,.aac,.flac"
+                accept=".pdf,.md,.markdown,.png,.jpg,.jpeg,.webp,.gif,.mp3,.wav,.m4a,.ogg,.aac,.flac"
                 className="hidden"
                 onChange={(e) => {
                   const list = Array.from(e.target.files ?? []);
@@ -1055,7 +1057,7 @@ export default function AIQuizModal({ defaultTopic, onImport, onClose, isPro }: 
                 >
                   <div className="mb-2 text-4xl">📂</div>
                   <p className="mb-1 text-sm font-semibold text-gray-700">點擊或拖曳上傳（圖片可多選）</p>
-                  <p className="text-xs text-gray-400">PDF · JPG · PNG · 音檔</p>
+                  <p className="text-xs text-gray-400">PDF · Markdown · JPG · PNG · 音檔</p>
                 </div>
               ) : (
                 <div className="space-y-3">
