@@ -162,12 +162,18 @@ const STATUS_MAP: Record<Quiz['status'], { label: string; dot: string }> = {
   closed: { label: '已關閉', dot: 'bg-destructive' },
 };
 
+// 精簡版解鎖預設值（模組常數，避免 default prop 每次 render 產生新物件）
+const NO_SIMPLE_UNLOCKS = { wordExport: false, liveMode: false };
+
 export function QuizEditor({
   quiz: initialQuiz,
   questions: initialQuestions,
   isPro,
   autoOpenAI = false,
   aiPrefill,
+  autoOpenShare = false,
+  simpleMode = false,
+  simpleUnlocks = NO_SIMPLE_UNLOCKS,
 }: {
   quiz: Quiz;
   questions: Question[];
@@ -175,6 +181,11 @@ export function QuizEditor({
   autoOpenAI?: boolean;
   // 從市集 CTA 帶過來的 AI 主題前置詞;若有則蓋過從 description 推導的 buildDefaultTopic
   aiPrefill?: string;
+  // 從精簡版首頁「分享」進來（?share=1）：一進頁就開分享視窗
+  autoOpenShare?: boolean;
+  // 精簡版：頂部只留 AI 出題 + 發佈並分享，進階功能依解鎖狀態出現
+  simpleMode?: boolean;
+  simpleUnlocks?: { wordExport: boolean; liveMode: boolean };
 }) {
   const router = useRouter();
   const [questions, setQuestions] = useState(initialQuestions);
@@ -379,6 +390,16 @@ export function QuizEditor({
 
   // 控制 QR Code Modal 顯示
   const [showQRModal, setShowQRModal] = useState(false);
+
+  // ?share=1：一進頁就開分享視窗，並移除 URL 參數避免重整重複觸發
+  useEffect(() => {
+    if (autoOpenShare && initialQuiz.accessCode) {
+      setShowQRModal(true);
+      const url = new URL(window.location.href);
+      url.searchParams.delete('share');
+      window.history.replaceState(null, '', url.toString());
+    }
+  }, [autoOpenShare, initialQuiz.accessCode]);
 
   // 控制「匯出成靜態練習頁」Dialog 顯示
   const [showExportPracticeDialog, setShowExportPracticeDialog] = useState(false);
@@ -698,7 +719,21 @@ export function QuizEditor({
         </span>
 
         {/* 狀態操作按鈕 */}
-        {status === 'draft' && (
+        {status === 'draft' && simpleMode && (
+          <Button
+            size="sm"
+            onClick={() => {
+              handleStatusChange('published');
+              setShowQRModal(true);
+            }}
+            disabled={isPending || questions.length === 0}
+            title={questions.length === 0 ? '請先新增題目' : '發佈後立即開啟 QR Code / LINE 分享'}
+            className="gap-1.5 bg-violet-600 hover:bg-violet-700"
+          >
+            🚀 發佈並分享
+          </Button>
+        )}
+        {status === 'draft' && !simpleMode && (
           <Button
             size="sm"
             onClick={() => handleStatusChange('published')}
@@ -707,7 +742,7 @@ export function QuizEditor({
             發佈測驗
           </Button>
         )}
-        {status === 'published' && (
+        {status === 'published' && !simpleMode && (
           <Button
             size="sm"
             variant="outline"
@@ -728,124 +763,150 @@ export function QuizEditor({
           </Button>
         )}
 
-        {/* 主要按鈕：分享 + AI 出題 */}
-        {initialQuiz.accessCode && (
-          <Button size="sm" variant="outline" onClick={() => setShowQRModal(true)} className="gap-1.5">
+        {/* 主要按鈕：分享 + AI 出題（精簡版草稿改由「發佈並分享」進入） */}
+        {initialQuiz.accessCode && !(simpleMode && status === 'draft') && (
+          <Button
+            size="sm"
+            variant={simpleMode ? 'default' : 'outline'}
+            onClick={() => setShowQRModal(true)}
+            className="gap-1.5"
+          >
             🔗 分享
           </Button>
         )}
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setShowLiveDialog(true)}
-          disabled={isPending || status !== 'published'}
-          title={status !== 'published' ? '請先發佈測驗' : '開啟 Live Mode 直播'}
-          className="gap-1.5"
-        >
-          🎮 Live Mode
-        </Button>
+        {(!simpleMode || simpleUnlocks.liveMode) && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setShowLiveDialog(true)}
+            disabled={isPending || status !== 'published'}
+            title={status !== 'published' ? '請先發佈測驗' : '開啟 Live Mode 直播'}
+            className="gap-1.5"
+          >
+            🎮 Live Mode
+          </Button>
+        )}
         {isPro && (
           <Button size="sm" variant="outline" onClick={() => setShowAIModal(true)} disabled={isSubmitting} className="gap-1.5">
             ✨ AI 出題
           </Button>
         )}
 
-        {/* 更多操作（收合） */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button size="sm" variant="outline">⋯ 更多</Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-72">
-            {/* 建立內容 */}
-            {(isPro || questions.length > 0) && (
-              <DropdownMenuGroup>
-                <DropdownMenuLabel className={MENU_SECTION_LABEL}>建立內容</DropdownMenuLabel>
-                {isPro && (
-                  <>
-                    <DropdownMenuItem onClick={() => setShowFileGenerator(true)}>
-                      📂 上傳講義命題
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setShowVocabModal(true)}>
-                      🔤 AI 單字卡
-                    </DropdownMenuItem>
-                  </>
-                )}
-                {questions.length > 0 && (
-                  <DropdownMenuItem onClick={openExamComposer}>
-                    🧮 段考命題助手
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuGroup>
-            )}
-
-            {/* 匯出／列印：同類變體合併成一列，右側小膠囊按鈕各自是可聚焦的 menu item */}
-            {questions.length > 0 && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel className={MENU_SECTION_LABEL}>匯出／列印</DropdownMenuLabel>
-                  <div className={MENU_PILL_ROW}>
-                    <span>📥 匯出 Word</span>
-                    <div className="flex gap-1">
-                      <DropdownMenuItem asChild className={MENU_PILL}>
-                        <a href={`/api/quizzes/${initialQuiz.id}/export?variant=teacher`}>老師版</a>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem asChild className={MENU_PILL}>
-                        <a href={`/api/quizzes/${initialQuiz.id}/export?variant=student`}>學生版</a>
-                      </DropdownMenuItem>
-                    </div>
-                  </div>
-                  <div className={MENU_PILL_ROW}>
-                    <span>📝 段考考卷</span>
-                    <div className="flex gap-1">
-                      <DropdownMenuItem asChild className={MENU_PILL}>
-                        <a href={`/api/quizzes/${initialQuiz.id}/export?format=exam&variant=student`}>學生卷</a>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem asChild className={MENU_PILL}>
-                        <a href={`/api/quizzes/${initialQuiz.id}/export?format=exam&variant=teacher`}>老師卷</a>
-                      </DropdownMenuItem>
-                    </div>
-                  </div>
-                  <div className={MENU_PILL_ROW}>
-                    <span>🌐 練習頁</span>
-                    <div className="flex gap-1">
-                      <DropdownMenuItem onClick={() => setShowExportPracticeDialog(true)} className={MENU_PILL}>
-                        靜態
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => setShowExportFillBlankDialog(true)} className={MENU_PILL}>
-                        填空
-                      </DropdownMenuItem>
-                    </div>
-                  </div>
-                  <DropdownMenuItem asChild>
-                    <a href={`/api/quizzes/${initialQuiz.id}/export-questions-csv`}>
-                      📊 匯出 CSV
-                    </a>
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-              </>
-            )}
-
-            {/* 分享 */}
-            {(isPro || questions.length > 0) && <DropdownMenuSeparator />}
-            <DropdownMenuGroup>
-              <DropdownMenuLabel className={MENU_SECTION_LABEL}>分享</DropdownMenuLabel>
-              <DropdownMenuItem onClick={() => setShowMarketplace(true)}>
-                {initialQuiz.visibility === 'public' ? '✅ 管理市集上架' : '📤 分享到市集'}
+        {/* 精簡版：分享 1 份後解鎖匯出 Word */}
+        {simpleMode && simpleUnlocks.wordExport && questions.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" variant="outline">📥 匯出 Word</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem asChild>
+                <a href={`/api/quizzes/${initialQuiz.id}/export?format=exam&variant=student`}>段考學生卷</a>
               </DropdownMenuItem>
-            </DropdownMenuGroup>
+              <DropdownMenuItem asChild>
+                <a href={`/api/quizzes/${initialQuiz.id}/export?format=exam&variant=teacher`}>段考老師卷（含解答）</a>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
 
-            {/* 危險操作 */}
-            {status === 'published' && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => handleStatusChange('closed')} className="text-destructive">
-                  🚫 關閉作答
+        {/* 更多操作（收合；精簡版隱藏） */}
+        {!simpleMode && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" variant="outline">⋯ 更多</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-72">
+              {/* 建立內容 */}
+              {(isPro || questions.length > 0) && (
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel className={MENU_SECTION_LABEL}>建立內容</DropdownMenuLabel>
+                  {isPro && (
+                    <>
+                      <DropdownMenuItem onClick={() => setShowFileGenerator(true)}>
+                        📂 上傳講義命題
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => setShowVocabModal(true)}>
+                        🔤 AI 單字卡
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                  {questions.length > 0 && (
+                    <DropdownMenuItem onClick={openExamComposer}>
+                      🧮 段考命題助手
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuGroup>
+              )}
+
+              {/* 匯出／列印：同類變體合併成一列，右側小膠囊按鈕各自是可聚焦的 menu item */}
+              {questions.length > 0 && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel className={MENU_SECTION_LABEL}>匯出／列印</DropdownMenuLabel>
+                    <div className={MENU_PILL_ROW}>
+                      <span>📥 匯出 Word</span>
+                      <div className="flex gap-1">
+                        <DropdownMenuItem asChild className={MENU_PILL}>
+                          <a href={`/api/quizzes/${initialQuiz.id}/export?variant=teacher`}>老師版</a>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild className={MENU_PILL}>
+                          <a href={`/api/quizzes/${initialQuiz.id}/export?variant=student`}>學生版</a>
+                        </DropdownMenuItem>
+                      </div>
+                    </div>
+                    <div className={MENU_PILL_ROW}>
+                      <span>📝 段考考卷</span>
+                      <div className="flex gap-1">
+                        <DropdownMenuItem asChild className={MENU_PILL}>
+                          <a href={`/api/quizzes/${initialQuiz.id}/export?format=exam&variant=student`}>學生卷</a>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild className={MENU_PILL}>
+                          <a href={`/api/quizzes/${initialQuiz.id}/export?format=exam&variant=teacher`}>老師卷</a>
+                        </DropdownMenuItem>
+                      </div>
+                    </div>
+                    <div className={MENU_PILL_ROW}>
+                      <span>🌐 練習頁</span>
+                      <div className="flex gap-1">
+                        <DropdownMenuItem onClick={() => setShowExportPracticeDialog(true)} className={MENU_PILL}>
+                          靜態
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => setShowExportFillBlankDialog(true)} className={MENU_PILL}>
+                          填空
+                        </DropdownMenuItem>
+                      </div>
+                    </div>
+                    <DropdownMenuItem asChild>
+                      <a href={`/api/quizzes/${initialQuiz.id}/export-questions-csv`}>
+                        📊 匯出 CSV
+                      </a>
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                </>
+              )}
+
+              {/* 分享 */}
+              {(isPro || questions.length > 0) && <DropdownMenuSeparator />}
+              <DropdownMenuGroup>
+                <DropdownMenuLabel className={MENU_SECTION_LABEL}>分享</DropdownMenuLabel>
+                <DropdownMenuItem onClick={() => setShowMarketplace(true)}>
+                  {initialQuiz.visibility === 'public' ? '✅ 管理市集上架' : '📤 分享到市集'}
                 </DropdownMenuItem>
-              </>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+              </DropdownMenuGroup>
+
+              {/* 危險操作 */}
+              {status === 'published' && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => handleStatusChange('closed')} className="text-destructive">
+                    🚫 關閉作答
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
 
       {showLiveDialog && (
@@ -1001,95 +1062,105 @@ export function QuizEditor({
               ))}
             </div>
 
-            {/* 第一列：兩個 toggle */}
-            <div className="flex flex-wrap gap-x-6 gap-y-2">
-              {/* eslint-disable-next-line jsx-a11y/label-has-associated-control */}
-              <label className="flex cursor-pointer items-center gap-2 text-sm">
-                <Switch
-                  checked={shuffleQuestions}
-                  onCheckedChange={val => handleToggleShuffle('shuffleQuestions', val)}
-                  disabled={isPending}
-                />
-                題目隨機排序
-              </label>
-              {/* eslint-disable-next-line jsx-a11y/label-has-associated-control */}
-              <label className="flex cursor-pointer items-center gap-2 text-sm">
-                <Switch
-                  checked={shuffleOptions}
-                  onCheckedChange={val => handleToggleShuffle('shuffleOptions', val)}
-                  disabled={isPending}
-                />
-                選項隨機排序
-              </label>
-              {/* eslint-disable-next-line jsx-a11y/label-has-associated-control */}
-              <label className="flex cursor-pointer items-center gap-2 text-sm">
-                <Switch
-                  checked={showAnswers}
-                  onCheckedChange={handleShowAnswersChange}
-                  disabled={isPending}
-                />
-                交卷後顯示解答
-              </label>
-              {/* eslint-disable-next-line jsx-a11y/label-has-associated-control */}
-              <label className="flex cursor-pointer items-center gap-2 text-sm">
-                <Switch
-                  checked={preventLeave}
-                  onCheckedChange={handlePreventLeaveChange}
-                  disabled={isPending}
-                />
-                防止學生中途離開（考試防作弊）
-              </label>
-            </div>
+            {simpleMode && (
+              <p className="text-xs text-muted-foreground">
+                考試：題目選項隨機、防切換分頁；練習：交卷後看解答；複習：隨機 + 看解答。
+              </p>
+            )}
 
-            {/* 第二列：兩個 select */}
-            <div className="flex flex-wrap gap-4">
-              {/* 作答次數 */}
-              <div className="flex items-center gap-2 text-sm">
-                <span className="shrink-0 text-muted-foreground">作答次數上限</span>
-                <select
-                  value={allowedAttempts}
-                  onChange={e => handleAllowedAttemptsChange(e.target.value)}
-                  disabled={isPending}
-                  className="rounded-md border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
-                >
-                  <option value="unlimited">無限制</option>
-                  <option value="1">只能作答 1 次</option>
-                  <option value="3">只能作答 3 次</option>
-                </select>
-              </div>
-
-              {/* 限時作答 */}
-              <div className="flex items-center gap-2 text-sm">
-                <span className="shrink-0 text-muted-foreground">限時作答</span>
-                <select
-                  value={timeLimit}
-                  onChange={e => handleTimeLimitChange(e.target.value)}
-                  disabled={isPending}
-                  className="rounded-md border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
-                >
-                  <option value="unlimited">無限制</option>
-                  <option value="600">10 分鐘</option>
-                  <option value="1200">20 分鐘</option>
-                  <option value="1800">30 分鐘</option>
-                  <option value="3600">60 分鐘</option>
-                  <option value="custom">自訂</option>
-                </select>
-                {timeLimit === 'custom' && (
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="number"
-                      min={1}
-                      value={customTime}
-                      onChange={e => setCustomTime(e.target.value)}
-                      onBlur={handleCustomTimeBlur}
-                      placeholder="分鐘"
-                      className="w-16 rounded-md border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+            {!simpleMode && (
+              <>
+                {/* 第一列：兩個 toggle */}
+                <div className="flex flex-wrap gap-x-6 gap-y-2">
+                  {/* eslint-disable-next-line jsx-a11y/label-has-associated-control */}
+                  <label className="flex cursor-pointer items-center gap-2 text-sm">
+                    <Switch
+                      checked={shuffleQuestions}
+                      onCheckedChange={val => handleToggleShuffle('shuffleQuestions', val)}
+                      disabled={isPending}
                     />
-                    <span className="text-muted-foreground">分鐘</span>
+                    題目隨機排序
+                  </label>
+                  {/* eslint-disable-next-line jsx-a11y/label-has-associated-control */}
+                  <label className="flex cursor-pointer items-center gap-2 text-sm">
+                    <Switch
+                      checked={shuffleOptions}
+                      onCheckedChange={val => handleToggleShuffle('shuffleOptions', val)}
+                      disabled={isPending}
+                    />
+                    選項隨機排序
+                  </label>
+                  {/* eslint-disable-next-line jsx-a11y/label-has-associated-control */}
+                  <label className="flex cursor-pointer items-center gap-2 text-sm">
+                    <Switch
+                      checked={showAnswers}
+                      onCheckedChange={handleShowAnswersChange}
+                      disabled={isPending}
+                    />
+                    交卷後顯示解答
+                  </label>
+                  {/* eslint-disable-next-line jsx-a11y/label-has-associated-control */}
+                  <label className="flex cursor-pointer items-center gap-2 text-sm">
+                    <Switch
+                      checked={preventLeave}
+                      onCheckedChange={handlePreventLeaveChange}
+                      disabled={isPending}
+                    />
+                    防止學生中途離開（考試防作弊）
+                  </label>
+                </div>
+
+                {/* 第二列：兩個 select */}
+                <div className="flex flex-wrap gap-4">
+                  {/* 作答次數 */}
+                  <div className="flex items-center gap-2 text-sm">
+                    <span className="shrink-0 text-muted-foreground">作答次數上限</span>
+                    <select
+                      value={allowedAttempts}
+                      onChange={e => handleAllowedAttemptsChange(e.target.value)}
+                      disabled={isPending}
+                      className="rounded-md border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                    >
+                      <option value="unlimited">無限制</option>
+                      <option value="1">只能作答 1 次</option>
+                      <option value="3">只能作答 3 次</option>
+                    </select>
                   </div>
-                )}
-              </div>
-            </div>
+
+                  {/* 限時作答 */}
+                  <div className="flex items-center gap-2 text-sm">
+                    <span className="shrink-0 text-muted-foreground">限時作答</span>
+                    <select
+                      value={timeLimit}
+                      onChange={e => handleTimeLimitChange(e.target.value)}
+                      disabled={isPending}
+                      className="rounded-md border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                    >
+                      <option value="unlimited">無限制</option>
+                      <option value="600">10 分鐘</option>
+                      <option value="1200">20 分鐘</option>
+                      <option value="1800">30 分鐘</option>
+                      <option value="3600">60 分鐘</option>
+                      <option value="custom">自訂</option>
+                    </select>
+                    {timeLimit === 'custom' && (
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          min={1}
+                          value={customTime}
+                          onChange={e => setCustomTime(e.target.value)}
+                          onBlur={handleCustomTimeBlur}
+                          placeholder="分鐘"
+                          className="w-16 rounded-md border border-input bg-background px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                        />
+                        <span className="text-muted-foreground">分鐘</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>

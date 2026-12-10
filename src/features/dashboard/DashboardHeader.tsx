@@ -14,6 +14,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Separator } from '@/components/ui/separator';
+import { UiModeToggle } from '@/features/simple/UiModeToggle';
+import type { UiMode } from '@/libs/uiMode';
 import { Logo } from '@/templates/Logo';
 
 function CopyDashboardUrl() {
@@ -53,6 +55,7 @@ export const DashboardHeader = (props: {
     label: string;
     badge?: string;
   }[];
+  uiMode?: UiMode;
 }) => {
   return (
     <>
@@ -104,6 +107,13 @@ export const DashboardHeader = (props: {
               </DropdownMenu>
             </div>
           </li>
+
+          {/* 精簡版 ⇄ 完整版切換 */}
+          {props.uiMode && (
+            <li>
+              <UiModeToggle mode={props.uiMode} />
+            </li>
+          )}
 
           {/* 複製後台網址（方便老師加書籤） */}
           <li data-fade>
