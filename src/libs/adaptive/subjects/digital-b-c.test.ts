@@ -56,7 +56,7 @@ describe('數位乙級 C 語言內建學科', () => {
   it('註冊表保留既有三科在前，之後依序為 8 個主題學科＋總複習', () => {
     const ids = listSubjects().map(s => s.id);
 
-    expect(ids).toEqual(['cpp', 'python', 'calculus', ...TOPIC_SUBJECT_IDS, 'dzb-c-all']);
+    expect(ids).toEqual(['cpp', 'python', 'calculus', 'network-ch2-1', ...TOPIC_SUBJECT_IDS, 'dzb-c-all']);
     expect(DZB_ALL_SUBJECT_ID).toBe('dzb-c-all');
   });
 
