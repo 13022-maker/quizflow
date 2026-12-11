@@ -7,6 +7,7 @@ import { isPricingEnabled } from '@/libs/paddleConfig';
 import { shouldShowPricingNav } from '@/libs/pricingNav';
 import { countPublishedQuizzes } from '@/libs/pricingNavQuery';
 import { ensureTrialRecord } from '@/libs/trial';
+import { getUiMode } from '@/libs/uiModeServer';
 
 export async function generateMetadata(props: { params: { locale: string } }) {
   const t = await getTranslations({
@@ -34,46 +35,56 @@ export default async function DashboardLayout(props: { children: React.ReactNode
     && !!userId
     && shouldShowPricingNav(await countPublishedQuizzes(userId));
 
+  // 精簡版只留主線入口（出題 → 分享 → 看成績），其餘功能在完整版
+  const uiMode = await getUiMode(userId);
+
+  const fullMenu = [
+    {
+      href: '/dashboard',
+      label: t('home'),
+    },
+    {
+      href: '/dashboard/adaptive',
+      label: '適性學習',
+      badge: '熱門',
+    },
+    {
+      href: '/dashboard/sims',
+      label: '實作模擬',
+    },
+    {
+      href: '/dashboard/quizzes',
+      label: t('quizzes'),
+    },
+    {
+      href: '/dashboard/review',
+      label: '批閱',
+    },
+    {
+      href: '/dashboard/vocab',
+      label: '單字卡',
+    },
+    {
+      href: '/marketplace',
+      label: '市集',
+    },
+    // 定價入口（取代舊 PR #58；部落格 / 範本不加，避免 dashboard nav 過擠）
+    ...(showPricingNav
+      ? [{ href: '/pricing', label: '定價' }]
+      : []),
+  ];
+  const simpleMenu = [
+    { href: '/dashboard', label: t('home') },
+    { href: '/dashboard/quizzes', label: t('quizzes') },
+  ];
+
   return (
     <>
       <div className="shadow-md">
         <div className="mx-auto flex max-w-screen-xl items-center justify-between px-3 py-4">
           <DashboardHeader
-            menu={[
-              {
-                href: '/dashboard',
-                label: t('home'),
-              },
-              {
-                href: '/dashboard/adaptive',
-                label: '適性學習',
-                badge: '熱門',
-              },
-              {
-                href: '/dashboard/sims',
-                label: '實作模擬',
-              },
-              {
-                href: '/dashboard/quizzes',
-                label: t('quizzes'),
-              },
-              {
-                href: '/dashboard/review',
-                label: '批閱',
-              },
-              {
-                href: '/dashboard/vocab',
-                label: '單字卡',
-              },
-              {
-                href: '/marketplace',
-                label: '市集',
-              },
-              // 定價入口（取代舊 PR #58；部落格 / 範本不加，避免 dashboard nav 過擠）
-              ...(showPricingNav
-                ? [{ href: '/pricing', label: '定價' }]
-                : []),
-            ]}
+            menu={uiMode === 'simple' ? simpleMenu : fullMenu}
+            uiMode={userId ? uiMode : undefined}
           />
         </div>
       </div>
