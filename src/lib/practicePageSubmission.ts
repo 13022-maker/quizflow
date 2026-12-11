@@ -17,6 +17,8 @@ import { randomBytes } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { aiGuardFields, describeAiSuspicion } from '@/libs/aiSuspicion';
+
 import type { FillBlankPracticeQuestion } from './exportFillBlankPracticePage';
 import type { PracticePageQuestion } from './exportPracticePage';
 
@@ -93,6 +95,8 @@ const submissionSchema = z.object({
   className: requiredText(MAX_STUDENT_FIELD_LENGTH),
   studentName: requiredText(MAX_STUDENT_FIELD_LENGTH),
   answers: z.array(z.union([choiceAnswer, fillBlankAnswer])).min(1).max(MAX_SUBMISSION_ANSWERS),
+  // 防 AI 代答：由 /api/p/[id] 注入的 script 自動補上（見 practicePageAiGuard.ts）
+  ...aiGuardFields,
 });
 
 export type SubmissionAnswer = z.infer<typeof choiceAnswer> | z.infer<typeof fillBlankAnswer>;
@@ -328,6 +332,8 @@ export type SubmissionCsvRow = {
   maxScore: number;
   createdAt: Date;
   detail: SubmissionDetail;
+  durationSec?: number | null; // 防 AI 代答：開頁到送出秒數（舊資料為 null）
+  aiSuspectReasons?: string[]; // 防 AI 代答標記理由
 };
 
 function csvCell(value: string): string {
@@ -346,7 +352,7 @@ function itemCsv(item: SubmissionDetailItem | undefined): string {
 
 export function submissionsToCsv(rows: SubmissionCsvRow[]): string {
   const maxQuestions = rows.reduce((m, r) => Math.max(m, r.detail.items.length), 0);
-  const header = ['班級', '姓名', '分數', '滿分', '答對題數', '題數', '送出時間'];
+  const header = ['班級', '姓名', '分數', '滿分', '答對題數', '題數', '送出時間', '作答秒數', 'AI 代答疑慮'];
   for (let i = 1; i <= maxQuestions; i++) {
     header.push(`第${i}題`);
   }
@@ -360,6 +366,8 @@ export function submissionsToCsv(rows: SubmissionCsvRow[]): string {
       String(r.detail.correctCount),
       String(r.detail.total),
       formatTaipeiTime(r.createdAt),
+      r.durationSec != null ? String(r.durationSec) : '',
+      describeAiSuspicion(r.aiSuspectReasons ?? []) ?? '',
     ];
     for (let i = 0; i < maxQuestions; i++) {
       cells.push(itemCsv(r.detail.items[i]));

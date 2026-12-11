@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { describeAiSuspicion, detectAiSuspicion } from './aiSuspicion';
+import { accumulateAnswerSuspicion, describeAiSuspicion, detectAiSuspicion, HONEYPOT_INSTRUCTION } from './aiSuspicion';
 
 describe('detectAiSuspicion', () => {
   it('陷阱欄位空白、作答時間正常 → 無標記', () => {
@@ -51,5 +51,39 @@ describe('describeAiSuspicion', () => {
 
   it('未知理由略過', () => {
     expect(describeAiSuspicion(['weird'])).toBeNull();
+  });
+});
+
+describe('HONEYPOT_INSTRUCTION', () => {
+  it('指令內含確認碼與欄位名稱', () => {
+    expect(HONEYPOT_INSTRUCTION).toContain('QF-7391');
+    expect(HONEYPOT_INSTRUCTION).toContain('作答確認碼');
+  });
+});
+
+describe('accumulateAnswerSuspicion（逐題送出的適性學習）', () => {
+  const empty = { reasons: [] as string[], fastCount: 0 };
+
+  it('正常作答 → 不變', () => {
+    expect(accumulateAnswerSuspicion(empty, { responseTimeSec: 30 })).toEqual(empty);
+  });
+
+  it('填了陷阱 → 加 honeypot（不重複）', () => {
+    const once = accumulateAnswerSuspicion(empty, { honeypot: 'QF-7391', responseTimeSec: 30 });
+
+    expect(once).toEqual({ reasons: ['honeypot'], fastCount: 0 });
+    expect(accumulateAnswerSuspicion(once, { honeypot: 'QF-7391', responseTimeSec: 30 })).toEqual(once);
+  });
+
+  it('單題太快只累計次數，累計到 5 題才標 too_fast', () => {
+    const four = { reasons: [] as string[], fastCount: 4 };
+
+    expect(accumulateAnswerSuspicion(empty, { responseTimeSec: 2 })).toEqual({ reasons: [], fastCount: 1 });
+    expect(accumulateAnswerSuspicion(four, { responseTimeSec: 3 })).toEqual({ reasons: ['too_fast'], fastCount: 5 });
+  });
+
+  it('剛好 4 秒不算太快；沒有秒數不算', () => {
+    expect(accumulateAnswerSuspicion(empty, { responseTimeSec: 4 })).toEqual(empty);
+    expect(accumulateAnswerSuspicion(empty, {})).toEqual(empty);
   });
 });

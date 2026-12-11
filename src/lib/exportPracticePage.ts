@@ -11,6 +11,7 @@
  * 純函式：不碰 DB、不碰 Request，方便測試；由 export-practice-page/route.ts 呼叫。
  */
 
+import { buildPracticePageAiGuardScript } from './practicePageAiGuard';
 import {
   PRACTICE_PAGE_SUBMIT_CLIENT_JS,
   PRACTICE_PAGE_SUBMIT_CSS,
@@ -139,7 +140,10 @@ export function injectPracticePageConfig(html: string, config: PracticePageRunti
   // 已寫進 Blob 的舊版頁面（PR #90–#99）：把送出程式換成新版（逾時 + 成功後保證顯示結果），老師不用重新匯出
   return upgradeLegacyPracticePageSubmitJs(html).replace(
     PRACTICE_PAGE_CONFIG_MARKER,
-    `<script>window.__QF_PRACTICE__=${toEmbeddableJson(config)};</script>`,
+    `<script>window.__QF_PRACTICE__=${toEmbeddableJson(config)};</script>${
+      // 防 AI 代答：只有能送成績的線上版才注入（見 practicePageAiGuard.ts）
+      config.submitEndpoint ? buildPracticePageAiGuardScript(config.submitEndpoint) : ''
+    }`,
   );
 }
 

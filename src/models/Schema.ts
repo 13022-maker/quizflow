@@ -484,6 +484,8 @@ export const livePlayerSchema = pgTable(
       .references(() => liveTeamSchema.id, { onDelete: 'set null' }),
     joinedAt: timestamp('joined_at', { mode: 'date' }).defaultNow().notNull(),
     lastSeenAt: timestamp('last_seen_at', { mode: 'date' }).defaultNow().notNull(),
+    // 防 AI 代答：陷阱欄位被填寫 → true，之後作答／搶答一律拒收（見 src/libs/aiSuspicion.ts）
+    aiSuspected: boolean('ai_suspected').default(false).notNull(),
   },
   (table) => {
     return {
@@ -856,6 +858,9 @@ export const adaptiveStudentStateSchema = pgTable(
     answeredItemIds: jsonb('answered_item_ids').notNull().$type<string[]>(),
     // 每題累計答錯次數（key = itemId），用於「弱點概念卡」取全班錯最多的前3題
     itemWrongCounts: jsonb('item_wrong_counts').notNull().default({}).$type<Record<string, number>>(),
+    // 防 AI 代答（見 src/libs/aiSuspicion.ts accumulateAnswerSuspicion）：累計秒答題數與標記理由
+    fastAnswerCount: integer('fast_answer_count').default(0).notNull(),
+    aiSuspectReasons: text('ai_suspect_reasons').array().$type<string[]>().notNull().default(sql`'{}'::text[]`),
     updatedAt: timestamp('updated_at', { mode: 'date' })
       .defaultNow()
       .$onUpdate(() => new Date())
@@ -1003,6 +1008,8 @@ export const practicePageSubmissionSchema = pgTable(
     maxScore: integer('max_score').notNull(),
     detail: jsonb('detail').$type<Record<string, unknown>>().notNull(), // 逐題對錯（lib/practicePageSubmission.ts SubmissionDetail）
     resultToken: text('result_token').notNull(),
+    durationSec: integer('duration_sec'), // 防 AI 代答：開頁到送出秒數（舊資料為 null）
+    aiSuspectReasons: text('ai_suspect_reasons').array().$type<string[]>().notNull().default(sql`'{}'::text[]`), // 見 src/libs/aiSuspicion.ts
     createdAt: timestamp('created_at', { mode: 'date' }).defaultNow().notNull(),
   },
   table => ({

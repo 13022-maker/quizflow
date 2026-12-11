@@ -4,12 +4,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
+import { AiHoneypotField, AiKickedNotice } from '@/components/AiHoneypotField';
 import { LiveBuzzerPlayer } from '@/features/live/LiveBuzzerPlayer';
 import { LiveLeaderboard } from '@/features/live/LiveLeaderboard';
 import { LivePlayerQuestion } from '@/features/live/LivePlayerQuestion';
 import { LiveTeamLeaderboard } from '@/features/live/LiveTeamLeaderboard';
 import { useLiveHeartbeat } from '@/hooks/useLiveHeartbeat';
 import { useLivePlayerGame } from '@/hooks/useLivePlayerGame';
+import { AI_KICKED_MESSAGE } from '@/libs/aiSuspicion';
 import { loadPlayerSession } from '@/services/live/playerSession';
 
 type Props = {
@@ -66,14 +68,36 @@ function LiveRoomInner({
   // 心跳：game 還沒結束才打 (status='finished' 後 player 斷線無意義)
   useLiveHeartbeat(gameId, playerToken, state?.game.status !== 'finished');
 
-  // Reconnect banner：固定在頁面頂端，所有 state 分支共用
-  const banner = isReconnecting
-    ? (
+  // 防 AI 代答：陷阱欄位被填寫 → 通知 server 標記（之後作答 API 拒收）並結束作答
+  const [honeypot, setHoneypot] = useState('');
+  const [aiKicked, setAiKicked] = useState(false);
+
+  // Reconnect banner：固定在頁面頂端，所有 state 分支共用；陷阱欄位一起放這裡，所有畫面都有
+  const banner = (
+    <>
+      {isReconnecting && (
         <div className="sticky top-0 z-50 bg-red-500 px-4 py-2 text-center text-sm font-medium text-white">
           ⚠️ 網路斷線中⋯ 正在重新連線
         </div>
-      )
-    : null;
+      )}
+      <AiHoneypotField
+        value={honeypot}
+        onChange={setHoneypot}
+        onTriggered={(value) => {
+          setAiKicked(true);
+          void fetch(`/api/live/${gameId}/ai-flag`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ playerId, playerToken, honeypot: value }),
+          }).catch(() => {});
+        }}
+      />
+    </>
+  );
+
+  if (aiKicked) {
+    return <AiKickedNotice />;
+  }
 
   if (error && !state) {
     return (
@@ -168,7 +192,11 @@ function LiveRoomInner({
       <LivePlayerQuestion
         state={state}
         onSubmit={async (questionId, sel) => {
-          await submit(questionId, sel);
+          const res = await submit(questionId, sel);
+          // 陷阱已觸發過（例如重新整理後）→ server 拒收，直接顯示結束畫面
+          if (!res.ok && res.error === AI_KICKED_MESSAGE) {
+            setAiKicked(true);
+          }
         }}
         submitting={submitting || isReconnecting}
       />

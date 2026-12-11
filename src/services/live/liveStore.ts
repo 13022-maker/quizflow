@@ -544,16 +544,24 @@ export async function recordAnswer(params: {
 export async function verifyPlayerToken(
   gameId: number,
   playerToken: string,
-): Promise<{ playerId: number } | null> {
+): Promise<{ playerId: number; aiSuspected: boolean } | null> {
   const [row] = await db
-    .select({ id: livePlayerSchema.id })
+    .select({ id: livePlayerSchema.id, aiSuspected: livePlayerSchema.aiSuspected })
     .from(livePlayerSchema)
     .where(and(
       eq(livePlayerSchema.gameId, gameId),
       eq(livePlayerSchema.playerToken, playerToken),
     ))
     .limit(1);
-  return row ? { playerId: row.id } : null;
+  return row ? { playerId: row.id, aiSuspected: row.aiSuspected } : null;
+}
+
+// 防 AI 代答：陷阱被填寫時標記該學生（之後作答 API 拒收）
+export async function markPlayerAiSuspected(gameId: number, playerId: number): Promise<void> {
+  await db
+    .update(livePlayerSchema)
+    .set({ aiSuspected: true })
+    .where(and(eq(livePlayerSchema.gameId, gameId), eq(livePlayerSchema.id, playerId)));
 }
 
 // 以 pin 查 game（含是否已結束）

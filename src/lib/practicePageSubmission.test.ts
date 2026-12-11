@@ -71,6 +71,21 @@ describe('parsePracticePageSubmission', () => {
     });
   });
 
+  it('防 AI 代答：作答秒數與陷阱欄位原樣帶出', () => {
+    const r = parsePracticePageSubmission(JSON.stringify({ ...valid, durationSec: 95, honeypot: 'QF-7391' }));
+
+    expect(r.ok && r.submission.durationSec).toBe(95);
+    expect(r.ok && r.submission.honeypot).toBe('QF-7391');
+  });
+
+  it('作答秒數或陷阱欄位格式怪異 → 不擋送出，當作沒有／截斷', () => {
+    const r = parsePracticePageSubmission(JSON.stringify({ ...valid, durationSec: 'abc', honeypot: 'x'.repeat(999) }));
+
+    expect(r.ok).toBe(true);
+    expect(r.ok && r.submission.durationSec).toBeUndefined();
+    expect(r.ok && r.submission.honeypot).toHaveLength(200);
+  });
+
   it('班級或姓名空白 → 拒絕', () => {
     expect(parsePracticePageSubmission(JSON.stringify({ ...valid, className: '   ' })).ok).toBe(false);
     expect(parsePracticePageSubmission(JSON.stringify({ ...valid, studentName: '' })).ok).toBe(false);
@@ -315,7 +330,25 @@ describe('submissionsToCsv', () => {
 
     const lines = csv.slice(1).trim().split('\r\n');
 
-    expect(lines[0]).toBe('班級,姓名,分數,滿分,答對題數,題數,送出時間,第1題,第2題');
-    expect(lines[1]).toBe('301,"\'=HYPERLINK(""x"")",73,100,1,2,2026/11/09 14:03,O(看答案1次),X');
+    expect(lines[0]).toBe('班級,姓名,分數,滿分,答對題數,題數,送出時間,作答秒數,AI 代答疑慮,第1題,第2題');
+    expect(lines[1]).toBe('301,"\'=HYPERLINK(""x"")",73,100,1,2,2026/11/09 14:03,,,O(看答案1次),X');
+  });
+
+  it('防 AI 代答：帶出作答秒數與疑慮說明', () => {
+    const csv = submissionsToCsv([
+      {
+        className: '301',
+        studentName: '王小明',
+        score: 100,
+        maxScore: 100,
+        createdAt: new Date('2026-11-09T06:03:00Z'),
+        durationSec: 12,
+        aiSuspectReasons: ['honeypot', 'too_fast'],
+        detail: { kind: 'choice', total: 0, correctCount: 0, items: [] },
+      },
+    ]);
+    const lines = csv.slice(1).trim().split('\r\n');
+
+    expect(lines[1]).toBe('301,王小明,100,100,0,0,2026/11/09 14:03,12,填了只有 AI 看得到的陷阱欄位、作答速度快得不合理');
   });
 });

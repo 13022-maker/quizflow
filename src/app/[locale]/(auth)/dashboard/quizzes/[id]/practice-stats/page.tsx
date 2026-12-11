@@ -6,6 +6,7 @@ import { getTranslations } from 'next-intl/server';
 
 import { stripCodeFences } from '@/lib/codeBlock';
 import { formatTaipeiTime } from '@/lib/practicePageSubmission';
+import { describeAiSuspicion } from '@/libs/aiSuspicion';
 import { db } from '@/libs/DB';
 import { getPracticePageStats, getPracticePageSubmissions, listOwnedPracticeShares } from '@/libs/practicePageStatsQuery';
 import { quizSchema } from '@/models/Schema';
@@ -140,7 +141,19 @@ export default async function PracticeStatsPage({
                     {submissions.map(sub => (
                       <tr key={sub.id} className="border-t">
                         <td className="px-3 py-2">{sub.className}</td>
-                        <td className="px-3 py-2">{sub.studentName}</td>
+                        <td className="px-3 py-2">
+                          {sub.studentName}
+                          {describeAiSuspicion(sub.aiSuspectReasons) && (
+                            <span
+                              className="ml-2 inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800"
+                              title={t('ai_suspect_title', {
+                                reasons: `${describeAiSuspicion(sub.aiSuspectReasons)}${sub.durationSec !== null ? `（${sub.durationSec}s）` : ''}`,
+                              })}
+                            >
+                              {t('ai_suspect_badge')}
+                            </span>
+                          )}
+                        </td>
                         <td className="px-3 py-2 text-right font-semibold tabular-nums">
                           {sub.score}
                           {' / '}

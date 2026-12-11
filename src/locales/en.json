@@ -422,6 +422,8 @@
     "col_correct": "Correct",
     "col_submitted_at": "Submitted at",
     "col_result": "Result page",
+    "ai_suspect_badge": "🤖 Possible AI answering",
+    "ai_suspect_title": "Possible AI answering: {reasons}. For reference only; please check with the student",
     "view_result": "View",
     "fillblank_no_analytics": "Fill-in-the-blank practice pages do not collect anonymous analytics; only submitted scores are shown here."
   }

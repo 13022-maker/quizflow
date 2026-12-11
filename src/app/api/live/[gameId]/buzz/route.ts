@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 
+import { AI_KICKED_MESSAGE } from '@/libs/aiSuspicion';
 import { recordBuzz } from '@/services/live/buzzerStore';
 import { verifyPlayerToken } from '@/services/live/liveStore';
 
@@ -40,6 +41,10 @@ export async function POST(
   const verified = await verifyPlayerToken(gameId, parsed.data.playerToken);
   if (!verified || verified.playerId !== parsed.data.playerId) {
     return NextResponse.json({ error: '身分驗證失敗' }, { status: 401 });
+  }
+  // 防 AI 代答：陷阱已觸發的學生不再收作答
+  if (verified.aiSuspected) {
+    return NextResponse.json({ error: AI_KICKED_MESSAGE, code: 'AI_SUSPECTED' }, { status: 403 });
   }
 
   const result = await recordBuzz({

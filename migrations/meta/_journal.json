@@ -400,6 +400,13 @@
       "when": 1796958177090,
       "tag": "20261211_response_ai_suspicion",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1796959415013,
+      "tag": "20261211_surfaces_ai_guard",
+      "breakpoints": true
     }
   ]
 }
