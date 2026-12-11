@@ -20,6 +20,10 @@ export const SubmitSchema = z.object({
   answers: z.record(z.string(), z.union([z.string(), z.array(z.string())])),
   // 考試防作弊：學生離開頁面次數（preventLeave 開啟時才有意義）
   leaveCount: z.number().int().min(0).optional(),
+  // 防 AI 代答（見 src/libs/aiSuspicion.ts）：這兩個欄位只用來標記，
+  // 格式異常時一律容錯（catch / 截斷），絕不能因此擋住學生交卷
+  durationSec: z.number().int().min(0).max(7 * 24 * 3600).optional().catch(undefined),
+  honeypot: z.string().optional().catch(undefined).transform(s => s?.slice(0, 200)),
 });
 
 export type SubmitInput = z.infer<typeof SubmitSchema>;

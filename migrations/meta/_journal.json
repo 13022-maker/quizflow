@@ -393,6 +393,13 @@
       "when": 1795133285605,
       "tag": "20261120_sim_practice",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1796958177090,
+      "tag": "20261211_response_ai_suspicion",
+      "breakpoints": true
     }
   ]
 }

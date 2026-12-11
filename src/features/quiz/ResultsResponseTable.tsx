@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 
+import { describeAiSuspicion } from '@/libs/aiSuspicion';
+
 // 表格用的序列化型別（Date 已轉成字串）
 export type ResponseRow = {
   id: number;
@@ -10,6 +12,8 @@ export type ResponseRow = {
   score: number | null;
   totalPoints: number | null;
   leaveCount: number;
+  durationSec: number | null;
+  aiSuspectReasons: string[];
   submittedAt: string; // ISO string
 };
 
@@ -61,13 +65,15 @@ export function ResultsResponseTable({ responses, quizId }: { responses: Respons
 
   // 共用：把資料轉成表格列（Google Sheets TSV 用）
   const getTableRows = () => {
-    const header = ['姓名', 'Email', '答對題數', '答對率', '離開次數', '作答時間'];
+    const header = ['姓名', 'Email', '答對題數', '答對率', '離開次數', '作答秒數', 'AI 代答疑慮', '作答時間'];
     const rows = sorted.map(r => [
       r.studentName ?? '',
       r.studentEmail ?? '',
       r.score !== null && r.totalPoints !== null ? `${r.score}/${r.totalPoints}` : '—',
       calcRate(r) !== null ? `${calcRate(r)}%` : '—',
       String(r.leaveCount),
+      r.durationSec !== null ? String(r.durationSec) : '',
+      describeAiSuspicion(r.aiSuspectReasons) ?? '',
       new Date(r.submittedAt).toLocaleString('zh-TW'),
     ]);
     return { header, rows };
@@ -148,6 +154,7 @@ export function ResultsResponseTable({ responses, quizId }: { responses: Respons
           <tbody className="divide-y">
             {sorted.map((r) => {
               const rate = calcRate(r);
+              const aiSuspicion = describeAiSuspicion(r.aiSuspectReasons);
               return (
                 <tr key={r.id} className="hover:bg-muted/30">
                   <td className="px-4 py-3">
@@ -163,6 +170,14 @@ export function ResultsResponseTable({ responses, quizId }: { responses: Respons
                           {r.leaveCount}
                           {' '}
                           次
+                        </span>
+                      )}
+                      {aiSuspicion && (
+                        <span
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800"
+                          title={`疑似 AI 代答：${aiSuspicion}${r.durationSec !== null ? `（作答 ${r.durationSec} 秒）` : ''}。僅供參考，請與學生確認`}
+                        >
+                          🤖 疑似 AI 代答
                         </span>
                       )}
                     </div>
