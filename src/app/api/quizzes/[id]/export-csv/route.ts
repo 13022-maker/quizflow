@@ -2,6 +2,7 @@ import { auth } from '@clerk/nextjs/server';
 import { and, eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
+import { describeAiSuspicion } from '@/libs/aiSuspicion';
 import { db } from '@/libs/DB';
 import { quizSchema, responseSchema } from '@/models/Schema';
 
@@ -37,7 +38,7 @@ export async function GET(
     .where(eq(responseSchema.quizId, quizId))
     .orderBy(responseSchema.submittedAt);
 
-  const header = ['姓名', 'Email', '答對題數', '答對率', '離開次數', '作答時間'];
+  const header = ['姓名', 'Email', '答對題數', '答對率', '離開次數', '作答秒數', 'AI 代答疑慮', '作答時間'];
   const rows = responses.map((r) => {
     const rate = r.score !== null && r.totalPoints !== null && r.totalPoints > 0
       ? `${Math.round((r.score / r.totalPoints) * 100)}%`
@@ -48,6 +49,8 @@ export async function GET(
       r.score !== null && r.totalPoints !== null ? `${r.score}/${r.totalPoints}` : '—',
       rate,
       String(r.leaveCount),
+      r.durationSec !== null ? String(r.durationSec) : '',
+      describeAiSuspicion(r.aiSuspectReasons) ?? '',
       r.submittedAt.toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' }),
     ];
   });

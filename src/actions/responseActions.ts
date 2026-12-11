@@ -8,6 +8,7 @@ import type { GradeResult } from '@/lib/ai/gradeShortAnswer';
 import { gradeShortAnswer } from '@/lib/ai/gradeShortAnswer';
 import { gradeClozeAnswers } from '@/lib/cloze';
 import { getMultiBlankCount, joinBlankAnswers, numberBlanks } from '@/lib/fillBlank';
+import { detectAiSuspicion } from '@/libs/aiSuspicion';
 import { db } from '@/libs/DB';
 import { isUserProOrAbove } from '@/libs/Plan';
 import type { AnswerKeyEntry } from '@/libs/quizRedaction';
@@ -72,7 +73,7 @@ async function submitQuizResponseInner(data: SubmitInput): Promise<SubmitResult 
     return { error: parsed.error };
   }
 
-  const { quizId, studentName, studentEmail, answers, leaveCount } = parsed.data;
+  const { quizId, studentName, studentEmail, answers, leaveCount, durationSec, honeypot } = parsed.data;
 
   // 取得測驗設定（用於 server-side 驗證作答次數 + 拿 ownerId 判斷 AI 評分權限）
   const [quiz] = await db
@@ -237,6 +238,8 @@ async function submitQuizResponseInner(data: SubmitInput): Promise<SubmitResult 
       score,
       totalPoints,
       leaveCount: leaveCount ?? 0,
+      durationSec: durationSec ?? null,
+      aiSuspectReasons: detectAiSuspicion({ honeypot, durationSec, questionCount: questions.length }),
     })
     .returning();
 

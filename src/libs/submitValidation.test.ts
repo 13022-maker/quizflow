@@ -75,4 +75,35 @@ describe('parseSubmitInput', () => {
       expect(result.data.answers['42__hints']).toEqual(['0', '2']);
     }
   });
+
+  it('防 AI 代答：作答秒數與陷阱欄位應原樣帶出', () => {
+    const result = parseSubmitInput({ ...validInput, durationSec: 120, honeypot: 'QF-7391' });
+
+    expect(result.ok).toBe(true);
+
+    if (result.ok) {
+      expect(result.data.durationSec).toBe(120);
+      expect(result.data.honeypot).toBe('QF-7391');
+    }
+  });
+
+  it('陷阱欄位被塞超長字串時不擋交卷，截成 200 字', () => {
+    const result = parseSubmitInput({ ...validInput, honeypot: 'x'.repeat(5000) });
+
+    expect(result.ok).toBe(true);
+
+    if (result.ok) {
+      expect(result.data.honeypot).toHaveLength(200);
+    }
+  });
+
+  it('作答秒數異常（負數）時不擋交卷，視為沒有', () => {
+    const result = parseSubmitInput({ ...validInput, durationSec: -5 });
+
+    expect(result.ok).toBe(true);
+
+    if (result.ok) {
+      expect(result.data.durationSec).toBeUndefined();
+    }
+  });
 });

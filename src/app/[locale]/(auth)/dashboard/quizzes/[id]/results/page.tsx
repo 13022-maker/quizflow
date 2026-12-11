@@ -121,6 +121,8 @@ export default async function QuizResultsPage({ params }: { params: { id: string
     score: r.score,
     totalPoints: r.totalPoints,
     leaveCount: r.leaveCount,
+    durationSec: r.durationSec,
+    aiSuspectReasons: r.aiSuspectReasons,
     submittedAt: r.submittedAt.toISOString(),
   }));
 

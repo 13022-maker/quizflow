@@ -223,6 +223,9 @@ export const responseSchema = pgTable('response', {
   score: integer('score'), // 計算後寫入（null = 含簡答題，未完整批改）
   totalPoints: integer('total_points'), // 滿分（不含簡答題）
   leaveCount: integer('leave_count').default(0).notNull(), // 考試防作弊：學生離開頁面次數
+  durationSec: integer('duration_sec'), // 從開啟作答頁到交卷的秒數（舊資料為 null）
+  // 防 AI 代答標記理由（'honeypot' | 'too_fast'，見 src/libs/aiSuspicion.ts），空陣列 = 無疑慮
+  aiSuspectReasons: text('ai_suspect_reasons').array().$type<string[]>().notNull().default(sql`'{}'::text[]`),
   submittedAt: timestamp('submitted_at', { mode: 'date' }).defaultNow().notNull(),
 });
 
