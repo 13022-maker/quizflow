@@ -14,6 +14,7 @@ import {
 } from '@/libs/adaptive/dateRangeFilter';
 import type { KnowledgeDiagnosis } from '@/libs/adaptive/engine';
 import { getAdaptiveService } from '@/libs/adaptive/service';
+import { describeAiSuspicion } from '@/libs/aiSuspicion';
 import { db } from '@/libs/DB';
 import { adaptiveEventSchema, adaptivePracticeSchema, adaptiveStudentStateSchema } from '@/models/Schema';
 
@@ -100,11 +101,18 @@ export default async function AdaptiveBoardPage({
   // 全班診斷：引擎的 mastered / learning / locked 判定逐生計算
   const states = await service.repo.list();
   const names = await service.repo.getDisplayNames();
-  const students: { studentKey: string; displayName: string; diagnosis: KnowledgeDiagnosis[] }[]
+  // 防 AI 代答標記（見 src/libs/aiSuspicion.ts）
+  const suspicionRows = await db
+    .select({ studentKey: adaptiveStudentStateSchema.studentKey, reasons: adaptiveStudentStateSchema.aiSuspectReasons })
+    .from(adaptiveStudentStateSchema)
+    .where(eq(adaptiveStudentStateSchema.practiceId, practice.id));
+  const suspicion = new Map(suspicionRows.map(r => [r.studentKey, describeAiSuspicion(r.reasons)]));
+  const students: { studentKey: string; displayName: string; aiSuspicion: string | null; diagnosis: KnowledgeDiagnosis[] }[]
     = await Promise.all(
       states.map(async s => ({
         studentKey: s.studentId,
         displayName: names.get(s.studentId) ?? s.studentId,
+        aiSuspicion: suspicion.get(s.studentId) ?? null,
         diagnosis: await service.engine.getDiagnosis(s.studentId),
       })),
     );
@@ -350,6 +358,14 @@ export default async function AdaptiveBoardPage({
                               {s.studentKey}
                               ）
                             </span>
+                            {s.aiSuspicion && (
+                              <span
+                                className="ml-2 inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800"
+                                title={`疑似 AI 代答：${s.aiSuspicion}。僅供參考，請與學生確認`}
+                              >
+                                🤖 疑似 AI 代答
+                              </span>
+                            )}
                           </td>
                           {s.diagnosis.map((d) => {
                             const meta = STATUS_META[d.status];

@@ -4,7 +4,9 @@
  * 對錯由伺服器比對 answerIndex 判定（前端拿不到答案，無法作弊）；
  * 回傳判題結果（含正解與解析，供作答回饋畫面）與該知識點最新狀態。
  */
+import { isAdaptiveStudentKicked, recordAnswerSuspicion } from '@/libs/adaptive/aiSuspicionStore';
 import { getServiceByCode, toErrorResponse } from '@/libs/adaptive/service';
+import { AI_KICKED_MESSAGE } from '@/libs/aiSuspicion';
 
 type AnswerBody = {
   studentKey?: string;
@@ -12,6 +14,7 @@ type AnswerBody = {
   selectedIndex?: number;
   hintsUsed?: number;
   responseTimeSec?: number;
+  honeypot?: string; // 防 AI 代答陷阱欄位（見 src/libs/aiSuspicion.ts）
 };
 
 export async function POST(
@@ -31,7 +34,12 @@ export async function POST(
       return Response.json({ error: '缺少必填欄位 selectedIndex（整數）' }, { status: 400 });
     }
 
-    const { service } = await getServiceByCode(params.code);
+    const { practice, service } = await getServiceByCode(params.code);
+    // 防 AI 代答：陷阱已觸發的學生不再收作答
+    if (await isAdaptiveStudentKicked(practice.id, studentKey)) {
+      return Response.json({ error: AI_KICKED_MESSAGE, code: 'AI_SUSPECTED' }, { status: 403 });
+    }
+
     const item = service.findItem(body.itemId);
     if (!item) {
       return Response.json({ error: `題目不存在：${body.itemId}` }, { status: 404 });
@@ -53,6 +61,12 @@ export async function POST(
       body.hintsUsed ?? 0,
       body.responseTimeSec,
     );
+
+    // 防 AI 代答：只做標記，失敗不影響作答流程
+    await recordAnswerSuspicion(practice.id, studentKey, {
+      honeypot: typeof body.honeypot === 'string' ? body.honeypot.slice(0, 200) : undefined,
+      responseTimeSec: typeof body.responseTimeSec === 'number' ? body.responseTimeSec : undefined,
+    }).catch(error => console.error('[adaptive-api] 記錄 AI 代答疑慮失敗', error));
 
     const km = await service.engine.getKnowledgeSnapshot(studentKey, item.knowledgeId);
     return Response.json({

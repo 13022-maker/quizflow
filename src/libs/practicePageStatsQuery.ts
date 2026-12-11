@@ -205,6 +205,8 @@ export async function getPracticePageSubmissions(shareId: number) {
       maxScore: practicePageSubmissionSchema.maxScore,
       detail: practicePageSubmissionSchema.detail,
       resultToken: practicePageSubmissionSchema.resultToken,
+      durationSec: practicePageSubmissionSchema.durationSec,
+      aiSuspectReasons: practicePageSubmissionSchema.aiSuspectReasons,
       createdAt: practicePageSubmissionSchema.createdAt,
     })
     .from(practicePageSubmissionSchema)

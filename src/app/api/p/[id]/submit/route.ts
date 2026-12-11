@@ -29,6 +29,7 @@ import {
   parsePracticePageSubmission,
   scorePracticePageSubmission,
 } from '@/lib/practicePageSubmission';
+import { detectAiSuspicion } from '@/libs/aiSuspicion';
 import { db } from '@/libs/DB';
 import { practicePageShareSchema, practicePageSubmissionSchema, quizSchema } from '@/models/Schema';
 
@@ -162,6 +163,12 @@ export async function POST(
         maxScore: scored.maxScore,
         detail: scored.detail,
         resultToken: generateResultToken(),
+        durationSec: submission.durationSec ?? null,
+        aiSuspectReasons: detectAiSuspicion({
+          honeypot: submission.honeypot,
+          durationSec: submission.durationSec,
+          questionCount: answerKey.items.length,
+        }),
       })
       .onConflictDoNothing({ target: [practicePageSubmissionSchema.shareId, practicePageSubmissionSchema.sessionId] })
       .returning();

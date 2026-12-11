@@ -12,6 +12,7 @@
 import { marked } from 'marked';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { AiHoneypotField, AiKickedNotice } from '@/components/AiHoneypotField';
 import type { KnowledgeDiagnosis } from '@/libs/adaptive/engine';
 import type { NextStep } from '@/libs/adaptive/tutor';
 
@@ -193,6 +194,10 @@ export function AdaptiveLearnClient({
   // 作答狀態：提示次數與題目顯示時間（計算 responseTimeSec）
   const [hintsUsed, setHintsUsed] = useState(0);
   const itemShownAt = useRef<number>(Date.now());
+  // 防 AI 代答陷阱欄位（見 src/libs/aiSuspicion.ts）；整個作答過程共用一個
+  const [honeypot, setHoneypot] = useState('');
+  // 陷阱被填寫 → 通知 server 標記並結束作答（之後 /answers 也會拒收）
+  const [aiKicked, setAiKicked] = useState(false);
 
   // 判題回饋：伺服器回傳的對錯與正解（null = 本題尚未作答）
   const [feedback, setFeedback] = useState<{
@@ -361,10 +366,16 @@ export function AdaptiveLearnClient({
           selectedIndex,
           hintsUsed,
           responseTimeSec,
+          ...(honeypot ? { honeypot } : {}),
         }),
       });
       if (!res.ok) {
-        const data = (await res.json()) as { error?: string };
+        const data = (await res.json()) as { error?: string; code?: string };
+        // 陷阱已觸發過（例如重新整理頁面後）→ 直接顯示結束畫面
+        if (data.code === 'AI_SUSPECTED') {
+          setAiKicked(true);
+          return;
+        }
         throw new Error(data.error ?? `HTTP ${res.status}`);
       }
       const data = (await res.json()) as {
@@ -523,6 +534,11 @@ export function AdaptiveLearnClient({
     );
   }
 
+  // ---------- 防 AI 代答：陷阱觸發後結束作答 ----------
+  if (aiKicked) {
+    return <AiKickedNotice />;
+  }
+
   // ---------- 作答主畫面 ----------
   return (
     <div className="mx-auto max-w-5xl px-4 py-8">
@@ -580,6 +596,20 @@ export function AdaptiveLearnClient({
           {/* 作答畫面 */}
           {!loading && !streamingText && step?.type === 'item' && (
             <div className="rounded-lg border p-5">
+              <AiHoneypotField
+                value={honeypot}
+                onChange={setHoneypot}
+                onTriggered={(value) => {
+                  setAiKicked(true);
+                  if (identity) {
+                    void fetch(`/api/adaptive/${code}/ai-flag`, {
+                      method: 'POST',
+                      headers: { 'content-type': 'application/json' },
+                      body: JSON.stringify({ studentKey: identity.studentKey, honeypot: value }),
+                    }).catch(() => {});
+                  }
+                }}
+              />
               <div className="flex flex-wrap gap-1.5">
                 <span className="rounded bg-muted px-2 py-0.5 text-xs">
                   題目

@@ -422,6 +422,8 @@
     "col_correct": "正解数",
     "col_submitted_at": "提出日時",
     "col_result": "結果ページ",
+    "ai_suspect_badge": "🤖 AI 代理回答の疑い",
+    "ai_suspect_title": "AI 代理回答の疑い：{reasons}。参考情報です。生徒に確認してください",
     "view_result": "表示",
     "fillblank_no_analytics": "穴埋め練習ページは匿名の解答統計を収集しません。ここには提出された成績のみ表示されます。"
   }

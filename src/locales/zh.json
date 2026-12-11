@@ -422,6 +422,8 @@
     "col_correct": "答對題數",
     "col_submitted_at": "送出時間",
     "col_result": "結果頁",
+    "ai_suspect_badge": "🤖 疑似 AI 代答",
+    "ai_suspect_title": "疑似 AI 代答：{reasons}。僅供參考，請與學生確認",
     "view_result": "查看",
     "fillblank_no_analytics": "填空練習頁不收集匿名作答統計，這裡只顯示學生送出的成績。"
   }
