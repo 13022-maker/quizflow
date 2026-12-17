@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>案例填充題：科辦印表機 | QuizFlow</title>
+<style>
+body{font-family:-apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;background:#f4f7fb;color:#14304a;margin:0;line-height:1.6}
+.wrap{max-width:760px;margin:0 auto;padding:24px 18px 60px}
+.masthead{background:linear-gradient(180deg,#1e5a8a,#17466b);color:#fff;border-radius:14px;padding:18px 22px}
+.masthead h1{margin:4px 0;font-size:22px} .masthead p{margin:0;opacity:.9;font-size:13px}
+.card{background:#fff;border:1px solid #b9d3e8;border-radius:12px;padding:14px 18px;margin-top:14px}
+.q{font-weight:600} input{font-size:16px;padding:7px 10px;border:1.5px solid #b9d3e8;border-radius:8px;width:200px;max-width:80%}
+.ok{color:#15803d;font-weight:700} .err{color:#c62828;font-weight:700} .exp{color:#5a6b7d;font-size:14px}
+button{background:#1e5a8a;color:#fff;border:0;border-radius:10px;padding:12px 22px;font-size:16px;cursor:pointer;margin-top:18px}
+#score{font-size:18px;font-weight:800;margin-top:14px}
+</style></head><body><div class="wrap">
+<div class="masthead"><p>僑資三甲B 電腦網路｜案例練習</p><h1>案例填充題：科辦印表機</h1>
+<p>20 題，每題一個空格。填完按「核對答案」，英文大小寫不分。</p></div>
+<div id="list"></div>
+<button onclick="check()">核對答案</button>
+<div id="score"></div>
+</div>
+<script>
+const QS=[{"q": "印表機插網路線連上校園網路，這種有線技術叫做 ______。", "a": "Ethernet", "e": "Ethernet 是乙太網路，報告的 Ethernet: Connected 就是網路線已接通。"}, {"q": "有線乙太網路遵循的標準是 IEEE ______。", "a": "802.3", "e": "802.3 是有線乙太網路，802.11 是 Wi-Fi。"}, {"q": "訊號沿實體線路傳送的媒體，稱為 ______ 媒體。", "a": "導向式", "e": "網路線引導訊號沿線傳送，屬於導向式媒體。"}, {"q": "報告註明插著網路線時，印表機自己的 ______ 連線會停用。", "a": "Wi-Fi", "e": "有線與無線二選一，插線時停用印表機的 Wi-Fi 連線。"}, {"q": "手機連 Wi-Fi、印表機插網路線，靠接在同一個 ______ 才能互通。", "a": "區域網路", "e": "交換器與無線基地台把有線、無線設備接成同一張區域網路。"}, {"q": "172.16.x.x 是印表機在校園網路裡的 ______ 位址。", "a": "IP", "e": "四段數字形式的網路位址就是 IP 位址。"}, {"q": "172.16 開頭的位址屬於 ______ 位址，只能在內部網路使用。", "a": "私有", "e": "172.16～172.31 開頭是私有位址範圍。"}, {"q": "私有位址範圍寫成 172.16.0.0/______。", "a": "12", "e": "172.16.0.0/12 涵蓋 172.16 到 172.31。"}, {"q": "兩台設備拿到相同 IP，會發生 IP ______。", "a": "衝突", "e": "IP 必須唯一，相同會衝突，資料不知道送給誰。"}, {"q": "私有位址的設備連外面的網站，靠路由器做 ______ 位址轉換。", "a": "NAT", "e": "NAT 把內部私有位址轉換成對外公開位址。"}, {"q": "印表機自動出現在手機清單，靠的是服務 ______。", "a": "探索", "e": "印表機宣告列印服務，手機探索到就自動列出。"}, {"q": "Apple 的零設定服務探索技術叫做 ______。", "a": "Bonjour", "e": "Bonjour 讓 Apple 設備自動找到印表機等服務。"}, {"q": "Bonjour 底層用 ______ 在區域網路內宣告與詢問服務。", "a": "mDNS", "e": "mDNS 是多播 DNS，只在同網段內有效。"}, {"q": "iPhone 免裝驅動程式的列印技術叫做 ______。", "a": "AirPrint", "e": "AirPrint 是 Apple 的無線列印技術。"}, {"q": "AirPrint 背後使用的列印協定是 ______。", "a": "IPP", "e": "IPP 是網際網路列印協定，負責送出列印工作。"}, {"q": "印表機自己發出無線訊號讓設備直連，叫做 Wi-Fi ______。", "a": "Direct", "e": "Wi-Fi Direct 不經過基地台，設備直接連印表機。"}, {"q": "無線網路的名稱稱為 ______。", "a": "SSID", "e": "手機搜尋 Wi-Fi 看到的名稱就是 SSID。"}, {"q": "安全列印要輸入的帳號是 ______。", "a": "admin", "e": "安全列印帳號固定為 admin，再加機身專屬 PIN。"}, {"q": "安全列印除了帳號，還要輸入機身專屬的 ______。", "a": "PIN", "e": "PIN 印在貼紙或資訊報告上，每台不同。"}, {"q": "PIN 和資訊報告照片都不可拍照 ______。", "a": "外傳", "e": "外傳等於把印表機鑰匙交給別人，會被未授權使用。"}];
+const list=document.getElementById('list');
+QS.forEach((item,i)=>{
+  const d=document.createElement('div'); d.className='card';
+  d.innerHTML='<div class="q">'+(i+1)+'. '+item.q.replace('______','<input id="a'+i+'" autocomplete="off">')+'</div><div id="r'+i+'"></div>';
+  list.appendChild(d);
+});
+function norm(s){return s.trim().toLowerCase().replace(/\s+/g,'');}
+function check(){
+  let score=0;
+  QS.forEach((item,i)=>{
+    const v=document.getElementById('a'+i).value;
+    const r=document.getElementById('r'+i);
+    if(norm(v)===norm(item.a)){score+=5;r.innerHTML='<span class="ok">答對</span> <span class="exp">'+item.e+'</span>';}
+    else{r.innerHTML='<span class="err">答錯，正確答案：'+item.a+'</span> <span class="exp">'+item.e+'</span>';}
+  });
+  document.getElementById('score').textContent='得分：'+score+' / 100';
+  window.scrollTo(0,document.body.scrollHeight);
+}
+</script></body></html>

@@ -20,6 +20,7 @@ import { calculusSubject } from './calculus';
 import { cppSubject } from './cpp';
 import { DZB_SUBJECTS } from './digital-b-c';
 import { networkCh21Subject } from './network-ch2-1';
+import { networkPrinterCaseSubject } from './network-printer-case';
 import { pythonSubject } from './python';
 
 /** 導師提示詞的學科客製段落（LLM 生成課文與即答時使用） */
@@ -56,6 +57,7 @@ const SUBJECTS = new Map<string, Subject>([
   [pythonSubject.id, pythonSubject],
   [calculusSubject.id, calculusSubject],
   [networkCh21Subject.id, networkCh21Subject],
+  [networkPrinterCaseSubject.id, networkPrinterCaseSubject],
   // 數位乙級 C 語言：8 個主題學科＋總複習（題庫由 scripts/generate-digital-b-c-subjects.ts 產生）
   ...DZB_SUBJECTS.map(s => [s.id, s] as const),
 ]);
