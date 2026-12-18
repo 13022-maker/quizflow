@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useState, useTransition } from 'react';
 
 import { type BloomQuestion, createQuizWithBloomQuestions } from '@/actions/bloomActions';
+import { BloomMixEditor, bloomMixTotal } from '@/components/quiz/BloomMixEditor';
+import { type BloomMix, DEFAULT_BLOOM_MIX } from '@/lib/ai/bloomTagging';
 import { DAILY_QUIZ_LIMIT_PRICING_PATH } from '@/libs/quizQuota';
 
 // ---------- 常數 ----------
@@ -32,7 +34,7 @@ const SYSTEM_PROMPT_DISPLAY = `根據 Bloom's Taxonomy（布魯姆分類法）�
 const QUESTION_TYPE_CARDS = [
   { value: 'multiple_choice', icon: '🔘', label: '選擇題', desc: '四選一' },
   { value: 'short_answer', icon: '✏️', label: '簡答題', desc: '短文作答' },
-  { value: 'mixed', icon: '✨', label: '混合', desc: '自動分配' },
+  { value: 'mixed', icon: '✨', label: '混合', desc: '選擇＋簡答各半' },
 ];
 
 const DIFFICULTY_BTNS = [
@@ -41,8 +43,10 @@ const DIFFICULTY_BTNS = [
   { value: 'hard', label: '困難' },
 ];
 
-// 認知層級：空字串 = 不指定，由 AI 依內容出題並逐題判定層級
+// 認知層級：MIX = 依配比（預設對齊雙向細目表）；空字串 = 不指定，由 AI 依內容出題並逐題判定層級
+const BLOOM_FOCUS_MIX = '__mix__';
 const BLOOM_FOCUS_BTNS = [
+  { value: BLOOM_FOCUS_MIX, label: '依配比' },
   { value: '', label: '自動判定' },
   ...BLOOM_LEVELS.map(l => ({ value: l.framework, label: l.level })),
 ];
@@ -57,7 +61,14 @@ function toApiTypes(questionType: string): string[] {
   if (questionType === 'short_answer') {
     return ['short'];
   }
-  return ['mc']; // mixed → 以選擇題為主，避免 double count
+  // mixed → 選擇＋簡答各半（count 是「每種題型」題數，呼叫端用 perTypeCount 換算）
+  // 才能讓評鑑／創造層級拿到最適合的簡答題
+  return ['mc', 'short'];
+}
+
+// 總題數 → generate-questions 的「每種題型題數」（混合時兩種題型平分，奇數無條件進位）
+function perTypeCount(questionType: string, total: number): number {
+  return questionType === 'mixed' ? Math.ceil(total / 2) : total;
 }
 
 // 去掉 "(A) " 前綴
@@ -113,7 +124,10 @@ export function BloomQuizGenerator() {
   const [contentInput, setContentInput] = useState('');
   const [questionType, setQuestionType] = useState('multiple_choice');
   const [difficulty, setDifficulty] = useState('medium');
-  const [bloomFocus, setBloomFocus] = useState('');
+  const [bloomFocus, setBloomFocus] = useState(BLOOM_FOCUS_MIX);
+  const [bloomMix, setBloomMix] = useState<BloomMix>(DEFAULT_BLOOM_MIX);
+  const useMix = bloomFocus === BLOOM_FOCUS_MIX;
+  const mixInvalid = useMix && bloomMixTotal(bloomMix) !== 100;
   const [numQuestions, setNumQuestions] = useState(10);
 
   const [output, setOutput] = useState<BloomOutput | null>(null);
@@ -138,8 +152,9 @@ export function BloomQuizGenerator() {
           topic: contentInput,
           types: toApiTypes(questionType),
           difficulty,
-          framework: bloomFocus || undefined,
-          count: numQuestions,
+          framework: useMix ? undefined : bloomFocus || undefined,
+          bloomMix: useMix ? bloomMix : undefined,
+          count: perTypeCount(questionType, numQuestions),
           withBloom: true,
         }),
       });
@@ -169,7 +184,7 @@ export function BloomQuizGenerator() {
     } finally {
       setIsGenerating(false);
     }
-  }, [contentInput, difficulty, bloomFocus, numQuestions, questionType]);
+  }, [contentInput, difficulty, bloomFocus, useMix, bloomMix, numQuestions, questionType]);
 
   const handleDownload = useCallback(() => {
     if (!output) {
@@ -302,6 +317,11 @@ export function BloomQuizGenerator() {
                     </button>
                   ))}
                 </div>
+                {useMix && (
+                  <div className="mt-3">
+                    <BloomMixEditor value={bloomMix} onChange={setBloomMix} />
+                  </div>
+                )}
                 <p className="mt-1.5 text-xs text-gray-400">每題的層級由 AI 依實際考的思考歷程判定，與難度無關</p>
               </div>
               <div>
@@ -333,7 +353,7 @@ export function BloomQuizGenerator() {
             <button
               type="button"
               onClick={() => void handleGenerate()}
-              disabled={isGenerating || !contentInput.trim()}
+              disabled={isGenerating || !contentInput.trim() || mixInvalid}
               className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gray-900 py-4 text-base font-bold text-white transition hover:bg-gray-800 disabled:opacity-40"
             >
               {isGenerating

@@ -10,7 +10,7 @@
  */
 
 /**
- * @param field 題目文字所在的 JSON 欄位名稱（大多是 question；bloom-studio 是 content；aiActions 是 body）
+ * @param field 題目文字所在的 JSON 欄位名稱（大多是 question；aiActions 是 body）
  */
 export function buildNoFigureReferenceRule(field = 'question'): string {
   return `

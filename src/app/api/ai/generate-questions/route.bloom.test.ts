@@ -70,4 +70,23 @@ describe('generate-questions withBloom', () => {
     expect(promptSent()).not.toContain('Bloom 認知層級逐題標註');
     expect(data.questions[0]).not.toHaveProperty('bloomLevel');
   });
+
+  it('帶 bloomMix：prompt 帶配比與評鑑／創造品質規則，且蓋過單一 Bloom 框架', async () => {
+    geminiReturns([{ ...MC, bloom_level: '記憶', difficulty: 1 }]);
+
+    const data = await post({
+      topic: '光合作用',
+      types: ['mc', 'short'],
+      count: 5,
+      framework: 'bloom-remember',
+      bloomMix: { 記憶: 30, 理解: 30, 應用: 20, 分析: 10, 評鑑: 5, 創造: 5 },
+    });
+
+    const prompt = promptSent();
+
+    expect(prompt).toContain('本次所有題型合計 10 題');
+    expect(prompt).toContain('【評鑑／創造題命題規則】');
+    expect(prompt).not.toContain('請依 Bloom 認知層次「記憶」');
+    expect(data.questions[0]).toMatchObject({ bloomLevel: '記憶', difficulty: 1 });
+  });
 });

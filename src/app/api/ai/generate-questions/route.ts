@@ -8,7 +8,7 @@ import { GoogleGenAI } from '@google/genai';
 import { NextResponse } from 'next/server';
 
 import { checkAndIncrementAiUsage } from '@/actions/aiUsageActions';
-import { buildBloomTagRule, parseBloomTags } from '@/lib/ai/bloomTagging';
+import { parseBloomTags, resolveBloomOptions } from '@/lib/ai/bloomTagging';
 import { buildClozeCausalChainNote } from '@/lib/ai/clozeNote';
 import { buildCodeSnippetRule } from '@/lib/ai/codeSnippetPrompt';
 import { attachDiagramSvgs } from '@/lib/ai/diagramSvg';
@@ -66,11 +66,11 @@ export async function POST(request: Request) {
   }
 
   const body = await request.json();
-  const { topic, types = ['mc'], difficulty = 'medium', framework, withBloom } = body;
-  // Bloom 出題頁：要求 AI 逐題標註認知層級／學習目標／難度（見 src/lib/ai/bloomTagging.ts）
-  const tagBloom = withBloom === true;
+  const { topic, types = ['mc'], difficulty = 'medium', framework, withBloom, bloomMix } = body;
   const hasListening = (types as string[]).includes('listening');
   const count = Math.min(Number(body.count) || 5, hasListening ? 5 : 20);
+  // Bloom：withBloom / 層級配比 / bloom-* 框架 → 逐題標註認知層級、學習目標、難度（見 src/lib/ai/bloomTagging.ts）
+  const bloom = resolveBloomOptions({ withBloom, bloomMix, framework, types: types as string[], countPerType: count });
 
   if (!topic?.trim()) {
     return NextResponse.json({ error: '請輸入主題或內容' }, { status: 400 });
@@ -213,7 +213,8 @@ export async function POST(request: Request) {
   };
 
   // 白名單檢查：找不到 key 視為未指定，prompt 完全不變
-  const frameworkPrefix = (typeof framework === 'string' && FRAMEWORK_PROMPTS[framework]) || '';
+  // 有層級配比時，單一層級的 bloom-* 框架與配比互相矛盾，以配比為準
+  const frameworkPrefix = (!bloom.overridesFramework && typeof framework === 'string' && FRAMEWORK_PROMPTS[framework]) || '';
 
   const diffLabel = DIFF_LABELS[difficulty] ?? '中等';
   const selectedTypes = types as string[];
@@ -282,7 +283,7 @@ ${typesPrompt}
 ${questionsExample}
   ]
 }
-每種題型各出 ${count} 題，只出勾選的題型，所有文字使用繁體中文。${answerDistNote}${listeningNote}${clozeNote}${diagramNote}${buildCodeSnippetRule()}${buildSingleAnswerRule()}${buildNoFigureReferenceRule()}${tagBloom ? buildBloomTagRule() : ''}`;
+每種題型各出 ${count} 題，只出勾選的題型，所有文字使用繁體中文。${answerDistNote}${listeningNote}${clozeNote}${diagramNote}${buildCodeSnippetRule()}${buildSingleAnswerRule()}${buildNoFigureReferenceRule()}${bloom.promptSuffix}`;
 
   // 主用 Gemini，過載時 fallback Claude
   let raw: string;
@@ -412,7 +413,7 @@ ${questionsExample}
   }
 
   // Bloom 標註：逐題驗證 AI 回傳的層級／學習目標／難度，驗證不過的欄位給 null，不硬貼預設值
-  if (tagBloom && Array.isArray(result.questions)) {
+  if (bloom.tag && Array.isArray(result.questions)) {
     for (const q of result.questions) {
       Object.assign(q, parseBloomTags(q));
     }

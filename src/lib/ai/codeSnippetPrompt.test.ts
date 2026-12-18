@@ -12,7 +12,7 @@ describe('buildCodeSnippetRule', () => {
     expect(rule).toContain('```cpp');
   });
 
-  it('可指定欄位名稱（bloom-studio 用 content）', () => {
+  it('可指定欄位名稱（例如 content）', () => {
     expect(buildCodeSnippetRule('content')).toContain('"content": "');
   });
 

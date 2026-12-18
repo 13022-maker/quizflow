@@ -1,6 +1,7 @@
 // 「AI 題型 → question 表欄位」的轉換規則。
 // 原本寫死在 src/app/api/quizzes/[id]/questions/route.ts 裡，
 // 抽出來讓「單一測驗匯入」跟「備課包批次匯入」共用同一套規則，不要維護兩份。
+import { type BloomLevel, normalizeBloomLevel } from '@/lib/ai/bloomTagging';
 import { sanitizeStoredDiagramSvg } from '@/lib/ai/diagramSvg';
 import { stripOptionLabel } from '@/lib/ai/optionText';
 import { extractClozeAnswers } from '@/lib/cloze';
@@ -21,6 +22,7 @@ export type GeneratedQuestion = {
   audioDurationSec?: number; // 聽力題音檔秒數（Live Mode 計時用）
   imageUrl?: string; // 題目圖片網址
   diagramSvg?: string; // AI 自動生成的圖解 SVG(mc/tf/fill 題型才可能有)
+  bloomLevel?: BloomLevel | null; // AI 判定的 Bloom 認知層級（帶 bloomMix / withBloom 出題時才有）
 };
 
 export type QuestionInsertRow = typeof questionSchema.$inferInsert;
@@ -113,6 +115,8 @@ export function buildQuestionInsertRows(
       audioDurationSec: q.audioDurationSec ?? null,
       audioTranscript: q.listeningText || null,
       explanation: q.explanation || null,
+      // client 傳來的值不信任，只收六個層級之一
+      bloomLevel: normalizeBloomLevel(q.bloomLevel),
       points: 1,
       position: position++,
     };

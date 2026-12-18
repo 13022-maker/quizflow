@@ -2,7 +2,7 @@
  * 成本閘門：Free 用戶與未登入請求一律不會花到 Claude API 錢。
  *
  * 背景（2026-11-07 掃描）：多支 AI route 在 Gemini 失敗/截斷時備援鏈會直接打 Claude、
- * 不看方案；generate-flashcards 是 public route 完全沒 auth；bloom-studio 固定用
+ * 不看方案；generate-flashcards 是 public route 完全沒 auth；bloom-studio（已移除）固定用
  * Claude Haiku 且只扣額度不看方案；textModel.generateAIText 對免費/匿名請求在
  * Gemini（＋Grok）都失敗時也會補打 Claude。
  *
@@ -381,31 +381,6 @@ describe('generate-from-file', () => {
 
     expect(claudeCallCount()).toBe(1);
     expect(res.status).toBe(200);
-  });
-});
-
-describe('bloom-studio（固定 Claude Haiku）', () => {
-  const body = { content: '光合作用是植物利用陽光製造養分的過程', numQuestions: 1 };
-
-  it('Free → 403 引導升級，不呼叫 Claude', async () => {
-    claudeReturns('{"questions":[]}');
-    const { POST } = await import('./bloom-studio/route');
-
-    const res = await POST(jsonRequest('/api/ai/bloom-studio', body));
-
-    expect(claudeCallCount()).toBe(0);
-    expect(res.status).toBe(403);
-    expect((await res.json()).upgradeRequired).toBe(true);
-  });
-
-  it('Pro → 照舊呼叫 Claude', async () => {
-    asPro();
-    claudeReturns('{"questions":[]}');
-    const { POST } = await import('./bloom-studio/route');
-
-    await POST(jsonRequest('/api/ai/bloom-studio', body));
-
-    expect(claudeCallCount()).toBe(1);
   });
 });
 
