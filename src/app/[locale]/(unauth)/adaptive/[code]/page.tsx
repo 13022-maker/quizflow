@@ -33,6 +33,7 @@ export default async function AdaptiveStudentPage({
       code={params.code}
       title={practice.title}
       subjectName={subject.name}
+      preventLeave={practice.preventLeave}
     />
   );
 }

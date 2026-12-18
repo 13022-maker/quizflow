@@ -426,5 +426,14 @@
     "ai_suspect_title": "疑似 AI 代答：{reasons}。僅供參考，請與學生確認",
     "view_result": "查看",
     "fillblank_no_analytics": "填空練習頁不收集匿名作答統計，這裡只顯示學生送出的成績。"
+  },
+  "AdaptiveVerification": {
+    "teacher_label": "驗證模式（記錄離開頁面次數）",
+    "teacher_hint": "開啟後，學生切換分頁或離開頁面會被記錄，班級儀表板會在學生姓名旁顯示離開次數。學習模式請保持關閉。",
+    "badge_on": "驗證模式已開啟",
+    "leave_count": "⚠️ 離開 {count} 次",
+    "student_notice": "本練習為驗證模式：切換分頁或離開頁面會被記錄，老師將會看到離開次數。",
+    "student_warning": "⚠️ 偵測到你離開作答頁面，請專心作答（已離開 {count} 次）",
+    "student_danger": "🚨 多次離開頁面已被記錄，老師將會看到此記錄（已離開 {count} 次）"
   }
 }

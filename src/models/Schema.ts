@@ -838,6 +838,10 @@ export const adaptivePracticeSchema = pgTable('adaptive_practice', {
   subjectId: text('subject_id').notNull(), // 學科 id：cpp / python / calculus（見 libs/adaptive/subjects）
   title: text('title').notNull(),
   accessCode: text('access_code').unique().notNull(), // 8 碼隨機英數，學生連結用（防猜測）
+  // 驗證模式（沿用一般測驗 preventLeave 命名）：開啟後學生端偵測切換分頁／離開頁面，
+  // 次數累計在 adaptive_student_state.leave_count，與防 AI 代答標記一起顯示在班級儀表板。
+  // 預設關閉＝學習模式，既有練習與連結行為不變。
+  preventLeave: boolean('prevent_leave').default(false).notNull(),
   updatedAt: timestamp('updated_at', { mode: 'date' })
     .defaultNow()
     .$onUpdate(() => new Date())
@@ -864,6 +868,9 @@ export const adaptiveStudentStateSchema = pgTable(
     // 防 AI 代答（見 src/libs/aiSuspicion.ts accumulateAnswerSuspicion）：累計秒答題數與標記理由
     fastAnswerCount: integer('fast_answer_count').default(0).notNull(),
     aiSuspectReasons: text('ai_suspect_reasons').array().$type<string[]>().notNull().default(sql`'{}'::text[]`),
+    // 驗證模式（practice.preventLeave 開啟時）累計離開頁面次數：
+    // 學生端逐題送出時夾帶新增次數，伺服器累加；學習模式恆為 0
+    leaveCount: integer('leave_count').default(0).notNull(),
     updatedAt: timestamp('updated_at', { mode: 'date' })
       .defaultNow()
       .$onUpdate(() => new Date())

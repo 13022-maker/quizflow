@@ -426,5 +426,14 @@
     "ai_suspect_title": "Possible AI answering: {reasons}. For reference only; please check with the student",
     "view_result": "View",
     "fillblank_no_analytics": "Fill-in-the-blank practice pages do not collect anonymous analytics; only submitted scores are shown here."
+  },
+  "AdaptiveVerification": {
+    "teacher_label": "Verification mode (record page-leave count)",
+    "teacher_hint": "When on, switching tabs or leaving the page is recorded and the leave count is shown next to each student's name on the class dashboard. Keep it off for learning mode.",
+    "badge_on": "Verification mode on",
+    "leave_count": "⚠️ Left {count} times",
+    "student_notice": "This practice is in verification mode: switching tabs or leaving the page will be recorded and your teacher will see the leave count.",
+    "student_warning": "⚠️ Leaving the practice page was detected. Please stay focused (left {count} times)",
+    "student_danger": "🚨 Repeatedly leaving the page has been recorded and your teacher will see it (left {count} times)"
   }
 }

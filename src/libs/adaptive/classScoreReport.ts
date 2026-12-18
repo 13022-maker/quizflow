@@ -32,6 +32,7 @@ export async function buildClassScoreReport(
   const service = await getAdaptiveService(practice.id, practice.subjectId);
   const states = await service.repo.list();
   const names = await service.repo.getDisplayNames();
+  const leaveCounts = await service.repo.getLeaveCounts();
 
   const students = await Promise.all(
     states.map(async s => ({
@@ -67,7 +68,7 @@ export async function buildClassScoreReport(
     ...calcAdaptiveScore(s.diagnosis, { aiKicked: aiKickedKeys.has(s.studentKey) }),
   }));
 
-  const header = ['姓名', '學號', ...knowledgeColumns.map(k => k.name), '學習後分數', '總作答次數'];
+  const header = ['姓名', '學號', ...knowledgeColumns.map(k => k.name), '學習後分數', '總作答次數', '離開次數'];
   const rows = scoredStudents.map((s) => {
     const knowledgeCells = s.diagnosis.map(d =>
       `${STATUS_LABEL[d.status] ?? d.status} ${Math.round(d.mastery * 100)}%（作答${d.attempts}次）`,
@@ -78,6 +79,7 @@ export async function buildClassScoreReport(
       ...knowledgeCells,
       s.score === null ? '—' : String(s.score),
       String(s.totalAttempts),
+      String(leaveCounts.get(s.studentKey) ?? 0),
     ];
   });
 

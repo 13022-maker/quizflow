@@ -34,6 +34,8 @@ import { adaptivePracticeSchema, adaptiveSubjectSchema, adaptiveSubjectSummarySc
 const createPracticeSchema = z.object({
   title: z.string().trim().min(1, '請輸入練習名稱').max(100),
   subjectId: z.string().min(1),
+  // 驗證模式：表單 checkbox 勾選時送出 "on"，未勾選不送出該欄位
+  preventLeave: z.boolean().default(false),
 });
 
 /**
@@ -228,6 +230,7 @@ export async function createAdaptivePractice(formData: FormData) {
   const parsed = createPracticeSchema.parse({
     title: formData.get('title'),
     subjectId: formData.get('subjectId'),
+    preventLeave: formData.get('preventLeave') === 'on',
   });
   await assertSubjectUsable(parsed.subjectId, userId);
 
@@ -238,11 +241,43 @@ export async function createAdaptivePractice(formData: FormData) {
       subjectId: parsed.subjectId,
       title: parsed.title,
       accessCode: nanoid(8),
+      preventLeave: parsed.preventLeave,
     })
     .returning();
 
   revalidatePath('/dashboard/adaptive');
   redirect(`/dashboard/adaptive/${practice!.id}`);
+}
+
+const setPreventLeaveSchema = z.object({
+  practiceId: z.number().int().positive(),
+  preventLeave: z.boolean(),
+});
+
+/**
+ * 開關適性練習的驗證模式（班級儀表板上的開關）。
+ * 開啟後學生端開始偵測離開頁面並累計次數；關閉回到學習模式，
+ * 已累計的次數保留不清除（老師仍看得到歷史紀錄）。
+ */
+export async function setAdaptivePracticePreventLeave(practiceId: number, preventLeave: boolean) {
+  const { userId } = await auth();
+  if (!userId) {
+    throw new Error('請先登入');
+  }
+  const parsed = setPreventLeaveSchema.parse({ practiceId, preventLeave });
+
+  await db
+    .update(adaptivePracticeSchema)
+    .set({ preventLeave: parsed.preventLeave })
+    .where(
+      and(
+        eq(adaptivePracticeSchema.id, parsed.practiceId),
+        eq(adaptivePracticeSchema.ownerId, userId), // 只能改自己的練習
+      ),
+    );
+
+  revalidatePath(`/dashboard/adaptive/${parsed.practiceId}`);
+  revalidatePath('/dashboard/adaptive');
 }
 
 /** 刪除適性練習（連同學生狀態與事件，schema 已設 onDelete: cascade） */

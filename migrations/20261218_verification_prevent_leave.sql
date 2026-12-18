@@ -1,0 +1,2 @@
+ALTER TABLE "adaptive_practice" ADD COLUMN "prevent_leave" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "adaptive_student_state" ADD COLUMN "leave_count" integer DEFAULT 0 NOT NULL;

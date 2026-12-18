@@ -5,6 +5,7 @@
  * 抽成 client component 是為了：選學科後自動帶入練習名稱建議、未選學科時停用送出鈕。
  * 實際寫入仍走 createAdaptivePractice server action（server 端驗證 title／subjectId）。
  */
+import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 
 import { createAdaptivePractice } from '@/actions/adaptiveActions';
@@ -14,6 +15,7 @@ import { suggestTitle } from '@/libs/adaptive/subjectPicker';
 import { SubjectCombobox } from './SubjectCombobox';
 
 export function CreatePracticeForm({ subjects }: { subjects: AvailableSubject[] }) {
+  const t = useTranslations('AdaptiveVerification');
   const [selectedId, setSelectedId] = useState('');
   const [title, setTitle] = useState('');
   // 上一次自動帶入的名稱：老師沒改過時，換學科會跟著換
@@ -49,6 +51,20 @@ export function CreatePracticeForm({ subjects }: { subjects: AvailableSubject[] 
         {selectedId && title === lastSuggested.current && (
           <p className="text-xs text-muted-foreground">已帶入學科名稱，可改成班級或單元名稱</p>
         )}
+      </div>
+
+      {/* 驗證模式：預設不勾＝學習模式；勾選後學生端記錄離開頁面次數 */}
+      <div className="flex w-full flex-col gap-1 sm:w-96">
+        <label htmlFor="adaptive-prevent-leave" className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+          <input
+            id="adaptive-prevent-leave"
+            type="checkbox"
+            name="preventLeave"
+            className="size-4 rounded border accent-primary"
+          />
+          {t('teacher_label')}
+        </label>
+        <p className="text-xs text-muted-foreground">{t('teacher_hint')}</p>
       </div>
 
       <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">

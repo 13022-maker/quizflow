@@ -3,8 +3,13 @@
  *   body: { "studentKey": "s01", "itemId": "L07", "selectedIndex": 2, "hintsUsed": 0, "responseTimeSec": 45 }
  * 對錯由伺服器比對 answerIndex 判定（前端拿不到答案，無法作弊）；
  * 回傳判題結果（含正解與解析，供作答回饋畫面）與該知識點最新狀態。
+ * 驗證模式（practice.preventLeave）開啟時，學生端夾帶 leaveCountDelta
+ * （自上次送出後新增的離開頁面次數），伺服器累加進學生狀態，
+ * 與防 AI 代答標記（ai_suspect_reasons）一起顯示在班級儀表板；
+ * 未開啟時忽略該欄位，學習模式不記錄。
  */
 import { isAdaptiveStudentKicked, recordAnswerSuspicion } from '@/libs/adaptive/aiSuspicionStore';
+import { parseLeaveCountDelta } from '@/libs/adaptive/leaveCount';
 import { getServiceByCode, toErrorResponse } from '@/libs/adaptive/service';
 import { AI_KICKED_MESSAGE } from '@/libs/aiSuspicion';
 
@@ -15,6 +20,7 @@ type AnswerBody = {
   hintsUsed?: number;
   responseTimeSec?: number;
   honeypot?: string; // 防 AI 代答陷阱欄位（見 src/libs/aiSuspicion.ts）
+  leaveCountDelta?: number; // 驗證模式：自上次送出後新增的離開頁面次數
 };
 
 export async function POST(
@@ -32,6 +38,10 @@ export async function POST(
     }
     if (typeof body.selectedIndex !== 'number' || !Number.isInteger(body.selectedIndex)) {
       return Response.json({ error: '缺少必填欄位 selectedIndex（整數）' }, { status: 400 });
+    }
+    const leaveCountDelta = parseLeaveCountDelta(body.leaveCountDelta);
+    if (leaveCountDelta === null) {
+      return Response.json({ error: 'leaveCountDelta 格式錯誤（須為非負整數）' }, { status: 400 });
     }
 
     const { practice, service } = await getServiceByCode(params.code);
@@ -68,8 +78,15 @@ export async function POST(
       responseTimeSec: typeof body.responseTimeSec === 'number' ? body.responseTimeSec : undefined,
     }).catch(error => console.error('[adaptive-api] 記錄 AI 代答疑慮失敗', error));
 
+    // 驗證模式才累計離開次數；學習模式即使前端夾帶也忽略
+    const leaveCount = practice.preventLeave
+      ? await service.repo.addLeaveCount(studentKey, leaveCountDelta)
+      : null;
+
     const km = await service.engine.getKnowledgeSnapshot(studentKey, item.knowledgeId);
     return Response.json({
+      // 驗證模式累計離開次數（學習模式為 null）
+      leaveCount,
       // 判題結果（作答完才揭露正解與解析）
       isCorrect,
       answerIndex: item.answerIndex,

@@ -4,7 +4,7 @@
  * studentId（引擎概念）＝ studentKey（學號／座號，免登入、同一練習內唯一）。
  * displayName 由註冊 API 另行寫入（引擎的 StudentState 不含姓名，save 不碰它）。
  */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import { db } from '@/libs/DB';
 import { adaptiveStudentStateSchema } from '@/models/Schema';
@@ -77,6 +77,49 @@ export class DrizzleAdaptiveRepository implements StudentStateRepository {
           eq(adaptiveStudentStateSchema.studentKey, studentKey),
         ),
       );
+  }
+
+  /**
+   * 驗證模式：累加學生離開頁面次數（學生端逐題送出時夾帶新增次數 delta）。
+   * 用 SQL 原子 increment，避免同時送出時 read-modify-write 互相覆蓋；
+   * delta 為 0 時不寫 DB。回傳累加後的總次數（查無學生狀態回傳 null）。
+   */
+  async addLeaveCount(studentKey: string, delta: number): Promise<number | null> {
+    if (delta <= 0) {
+      const rows = await db
+        .select({ leaveCount: adaptiveStudentStateSchema.leaveCount })
+        .from(adaptiveStudentStateSchema)
+        .where(
+          and(
+            eq(adaptiveStudentStateSchema.practiceId, this.practiceId),
+            eq(adaptiveStudentStateSchema.studentKey, studentKey),
+          ),
+        );
+      return rows[0]?.leaveCount ?? null;
+    }
+    const rows = await db
+      .update(adaptiveStudentStateSchema)
+      .set({ leaveCount: sql`${adaptiveStudentStateSchema.leaveCount} + ${delta}` })
+      .where(
+        and(
+          eq(adaptiveStudentStateSchema.practiceId, this.practiceId),
+          eq(adaptiveStudentStateSchema.studentKey, studentKey),
+        ),
+      )
+      .returning();
+    return rows[0]?.leaveCount ?? null;
+  }
+
+  /** 學號 → 累計離開次數 對照表（教師儀表板與成績匯出用） */
+  async getLeaveCounts(): Promise<Map<string, number>> {
+    const rows = await db
+      .select({
+        studentKey: adaptiveStudentStateSchema.studentKey,
+        leaveCount: adaptiveStudentStateSchema.leaveCount,
+      })
+      .from(adaptiveStudentStateSchema)
+      .where(eq(adaptiveStudentStateSchema.practiceId, this.practiceId));
+    return new Map(rows.map(r => [r.studentKey, r.leaveCount]));
   }
 
   /** 學號 → 姓名 對照表（教師儀表板與事件 sink 用） */

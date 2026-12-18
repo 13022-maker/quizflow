@@ -10,10 +10,12 @@
  * 側欄顯示各知識點精熟度，每次狀態變更後刷新。
  */
 import { marked } from 'marked';
+import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { AiHoneypotField, AiKickedNotice } from '@/components/AiHoneypotField';
 import type { KnowledgeDiagnosis } from '@/libs/adaptive/engine';
+import { leaveWarningLevel, pendingLeaveDelta, shouldTrackLeave } from '@/libs/adaptive/leaveCount';
 import type { NextStep } from '@/libs/adaptive/tutor';
 
 /** 簡易 HTML escape：image renderer 的 fallback 文字可能含 AI 生成的特殊字元 */
@@ -122,11 +124,15 @@ export function AdaptiveLearnClient({
   code,
   title,
   subjectName,
+  preventLeave = false,
 }: {
   code: string;
   title: string;
   subjectName: string;
+  /** 驗證模式：開啟時偵測切換分頁／離開頁面，次數隨作答送出累計給老師看 */
+  preventLeave?: boolean;
 }) {
+  const t = useTranslations('AdaptiveVerification');
   const storageKey = `adaptive-id-${code}`; // 每個練習記住各自的身分
 
   // 身分：null = 尚未加入（顯示入口表單）
@@ -207,6 +213,43 @@ export function AdaptiveLearnClient({
     explanation?: string;
   } | null>(null);
   const [grading, setGrading] = useState(false); // 判題請求進行中（鎖住選項避免連點）
+
+  // 驗證模式：本次開啟頁面後累計的離開次數，與已回報給伺服器的次數。
+  // 送出答案／完成課文時只夾帶差額（delta），伺服器累加，續學不重複計。
+  const [leaveCount, setLeaveCount] = useState(0);
+  const leaveCountRef = useRef(0);
+  const reportedLeaveCountRef = useRef(0);
+
+  // 驗證模式離開偵測：加入後、完課前、未被防 AI 代答結束作答時才啟動（學習模式完全不偵測）
+  const trackLeave = shouldTrackLeave({
+    preventLeave,
+    joined: identity !== null,
+    completed: step?.type === 'completed' || aiKicked,
+  });
+  useEffect(() => {
+    if (!trackLeave) {
+      return;
+    }
+    // beforeunload：攔截關閉分頁／重新整理（瀏覽器顯示原生確認框）
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    // visibilitychange：切換分頁、切到其他 App、鎖定螢幕都算離開一次
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'hidden') {
+        return;
+      }
+      leaveCountRef.current += 1;
+      setLeaveCount(leaveCountRef.current);
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [trackLeave]);
 
   // 劃線問答狀態
   const [exchanges, setExchanges] = useState<QaExchange[]>([]);
@@ -354,6 +397,11 @@ export function AdaptiveLearnClient({
       return;
     }
     const responseTimeSec = Math.max(1, Math.round((Date.now() - itemShownAt.current) / 1000));
+    // 驗證模式：夾帶自上次送出後新增的離開次數；先記下本次送出的量，
+    // 成功後才標記已回報，請求期間又離開的次數留到下次送出
+    const leaveCountDelta = preventLeave
+      ? pendingLeaveDelta(leaveCountRef.current, reportedLeaveCountRef.current)
+      : 0;
     setGrading(true);
     setError(null);
     try {
@@ -366,6 +414,7 @@ export function AdaptiveLearnClient({
           selectedIndex,
           hintsUsed,
           responseTimeSec,
+          leaveCountDelta,
           ...(honeypot ? { honeypot } : {}),
         }),
       });
@@ -378,6 +427,7 @@ export function AdaptiveLearnClient({
         }
         throw new Error(data.error ?? `HTTP ${res.status}`);
       }
+      reportedLeaveCountRef.current += leaveCountDelta;
       const data = (await res.json()) as {
         isCorrect: boolean;
         answerIndex: number;
@@ -454,17 +504,22 @@ export function AdaptiveLearnClient({
     if (!identity) {
       return;
     }
+    // 驗證模式：課文期間離開的次數也隨完成課文一起回報
+    const leaveCountDelta = preventLeave
+      ? pendingLeaveDelta(leaveCountRef.current, reportedLeaveCountRef.current)
+      : 0;
     setLoading('正在記錄你的學習成果…');
     try {
       const res = await fetch(`/api/adaptive/${code}/lesson-complete`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ studentKey: identity.studentKey }),
+        body: JSON.stringify({ studentKey: identity.studentKey, leaveCountDelta }),
       });
       if (!res.ok) {
         const data = (await res.json()) as { error?: string };
         throw new Error(data.error ?? `HTTP ${res.status}`);
       }
+      reportedLeaveCountRef.current += leaveCountDelta;
       await Promise.all([
         refreshDiagnosis(identity.studentKey),
         fetchNextStep(identity.studentKey),
@@ -489,6 +544,11 @@ export function AdaptiveLearnClient({
           {' '}
           · 適性練習：系統會依你的程度出題，卡關時 AI 導師會為你補課。
         </p>
+        {preventLeave && (
+          <p className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            {t('student_notice')}
+          </p>
+        )}
         <div className="mt-6 flex flex-col gap-3 rounded-lg border p-5">
           <div className="flex flex-col gap-1">
             <label htmlFor="adaptive-name" className="text-sm font-medium">姓名</label>
@@ -552,7 +612,24 @@ export function AdaptiveLearnClient({
         </h1>
         <span className="rounded bg-muted px-2 py-0.5 text-xs">{subjectName}</span>
         <span className="text-sm text-muted-foreground">{title}</span>
+        {preventLeave && (
+          <span className="rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">
+            {t('badge_on')}
+          </span>
+        )}
       </div>
+
+      {/* 驗證模式離開警告（1–2 次黃色、3 次以上紅色，與一般測驗一致） */}
+      {leaveWarningLevel(leaveCount) === 'warning' && (
+        <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-5 py-3.5 text-sm text-amber-800">
+          {t('student_warning', { count: leaveCount })}
+        </div>
+      )}
+      {leaveWarningLevel(leaveCount) === 'danger' && (
+        <div className="mb-4 rounded-xl border border-red-400 bg-red-50 px-5 py-3.5 text-sm font-medium text-red-800">
+          {t('student_danger', { count: leaveCount })}
+        </div>
+      )}
 
       <div className="grid gap-6 md:grid-cols-[1fr_260px]">
         <main className="min-w-0">

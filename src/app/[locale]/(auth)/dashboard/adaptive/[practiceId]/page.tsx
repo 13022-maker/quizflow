@@ -2,6 +2,7 @@ import { auth } from '@clerk/nextjs/server';
 import { and, desc, eq } from 'drizzle-orm';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { getTranslations } from 'next-intl/server';
 
 import { calcAdaptiveScore } from '@/libs/adaptive/adaptiveScore';
 import {
@@ -24,6 +25,7 @@ import { ShareClassroomButton } from '../ShareClassroomButton';
 import { AdaptiveExportButtons } from './AdaptiveExportButtons';
 import { DeletePracticeButton } from './DeleteButton';
 import { GenerateWeakpointFlashcardsButton } from './GenerateWeakpointFlashcardsButton';
+import { PreventLeaveToggle } from './PreventLeaveToggle';
 import { StartLiveModeButton } from './StartLiveModeButton';
 
 export const dynamic = 'force-dynamic';
@@ -96,22 +98,29 @@ export default async function AdaptiveBoardPage({
     notFound();
   }
 
+  const t = await getTranslations('AdaptiveVerification');
   const service = await getAdaptiveService(practice.id, practice.subjectId);
 
   // 全班診斷：引擎的 mastered / learning / locked 判定逐生計算
   const states = await service.repo.list();
   const names = await service.repo.getDisplayNames();
-  // 防 AI 代答標記（見 src/libs/aiSuspicion.ts）
+  // 防 AI 代答標記（見 src/libs/aiSuspicion.ts）＋驗證模式累計離開次數，同一查詢一起取
   const suspicionRows = await db
-    .select({ studentKey: adaptiveStudentStateSchema.studentKey, reasons: adaptiveStudentStateSchema.aiSuspectReasons })
+    .select({
+      studentKey: adaptiveStudentStateSchema.studentKey,
+      reasons: adaptiveStudentStateSchema.aiSuspectReasons,
+      leaveCount: adaptiveStudentStateSchema.leaveCount,
+    })
     .from(adaptiveStudentStateSchema)
     .where(eq(adaptiveStudentStateSchema.practiceId, practice.id));
   const suspicion = new Map(suspicionRows.map(r => [r.studentKey, r.reasons]));
+  const leaveCounts = new Map(suspicionRows.map(r => [r.studentKey, r.leaveCount]));
   const students: {
     studentKey: string;
     displayName: string;
     aiSuspicion: string | null;
     aiKicked: boolean; // 中了陷阱 → 學習後分數以 0 分計算
+    leaveCount: number;
     diagnosis: KnowledgeDiagnosis[];
   }[]
     = await Promise.all(
@@ -120,6 +129,7 @@ export default async function AdaptiveBoardPage({
         displayName: names.get(s.studentId) ?? s.studentId,
         aiSuspicion: describeAiSuspicion(suspicion.get(s.studentId) ?? []),
         aiKicked: (suspicion.get(s.studentId) ?? []).includes('honeypot'),
+        leaveCount: leaveCounts.get(s.studentId) ?? 0,
         diagnosis: await service.engine.getDiagnosis(s.studentId),
       })),
     );
@@ -246,6 +256,9 @@ export default async function AdaptiveBoardPage({
         <Link href="/dashboard/adaptive" className="hover:underline">← 回練習清單</Link>
       </p>
 
+      {/* 驗證模式開關：開啟後學生端記錄離開頁面次數，標記在下方學生姓名旁 */}
+      <PreventLeaveToggle practiceId={practice.id} initialPreventLeave={practice.preventLeave} />
+
       {/* 日期區間篩選（簡易版）：依 updated_at 篩「這段期間有活動的學生」，分數仍是累計精熟度 */}
       <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-3">
         <div className="flex flex-wrap gap-1.5">
@@ -371,6 +384,14 @@ export default async function AdaptiveBoardPage({
                                 title={`疑似 AI 代答：${s.aiSuspicion}。僅供參考，請與學生確認`}
                               >
                                 🤖 疑似 AI 代答
+                              </span>
+                            )}
+                            {s.leaveCount > 0 && (
+                              <span
+                                className="ml-2 inline-flex items-center rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium tabular-nums text-red-700"
+                                title="驗證模式期間離開作答頁面的累計次數。僅供參考，請與學生確認"
+                              >
+                                {t('leave_count', { count: s.leaveCount })}
                               </span>
                             )}
                           </td>
