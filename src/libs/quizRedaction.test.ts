@@ -22,6 +22,7 @@ function makeQuestion(overrides: Partial<Question>): Question {
     correctAnswers: ['a'],
     referenceAnswer: null,
     explanation: null,
+    bloomLevel: null,
     points: 1,
     position: 1,
     aiHint: null,

@@ -1,0 +1,1 @@
+ALTER TABLE "question" ADD COLUMN "bloom_level" text;

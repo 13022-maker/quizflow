@@ -200,6 +200,9 @@ export const questionSchema = pgTable('question', {
   // 補這欄之前，AIQuizModal 產生的 explanation 只存在匯入預覽當下，儲存進測驗後就遺失，
   // 匯出成靜態練習頁（src/lib/exportPracticePage.ts）想帶詳解也無資料可用。
   explanation: text('explanation'),
+  // Bloom 認知層級（記憶／理解／應用／分析／評鑑／創造），由 AI 逐題判定（src/lib/ai/bloomTagging.ts）；
+  // 目前只有 Bloom 出題頁會寫入，其他來源為 null。匯出段考命題助手時帶入雙向細目表
+  bloomLevel: text('bloom_level'),
   points: integer('points').default(1).notNull(),
   position: integer('position').notNull(), // 排列順序
   aiHint: text('ai_hint'), // AI 助教解題提示（≤57 字，國中程度），首次查詢時 lazy 生成並快取

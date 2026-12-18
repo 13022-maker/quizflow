@@ -9,16 +9,18 @@ import { DAILY_QUIZ_LIMIT_PRICING_PATH } from '@/libs/quizQuota';
 
 // ---------- 常數 ----------
 
+// 認知層級描述的是思考歷程，不是難易度；難度另外用 1–5 表示
+// framework 對應 generate-questions 的 FRAMEWORK_PROMPTS key
 const BLOOM_LEVELS = [
-  { key: 'remember', label: '記憶 (Remember)', description: '回憶事實和基本概念', keywords: ['定義', '列舉', '復述'], difficulty: 1 },
-  { key: 'understand', label: '理解 (Understand)', description: '解釋概念的意義', keywords: ['解釋', '分類', '舉例'], difficulty: 2 },
-  { key: 'apply', label: '應用 (Apply)', description: '在新情境中使用知識', keywords: ['應用', '計算', '執行'], difficulty: 3 },
-  { key: 'analyze', label: '分析 (Analyze)', description: '分解並比較成分', keywords: ['比較', '對比', '區分'], difficulty: 4 },
-  { key: 'evaluate', label: '評估 (Evaluate)', description: '判斷和決定', keywords: ['評估', '批判', '判斷'], difficulty: 5 },
-  { key: 'create', label: '創造 (Create)', description: '組合成新想法', keywords: ['設計', '發明', '建構'], difficulty: 6 },
-];
+  { level: '記憶', framework: 'bloom-remember', label: '記憶 (Remember)', description: '回憶事實和基本概念', keywords: ['定義', '列舉', '復述'] },
+  { level: '理解', framework: 'bloom-understand', label: '理解 (Understand)', description: '解釋概念的意義', keywords: ['解釋', '分類', '舉例'] },
+  { level: '應用', framework: 'bloom-apply', label: '應用 (Apply)', description: '在新情境中使用知識', keywords: ['應用', '計算', '執行'] },
+  { level: '分析', framework: 'bloom-analyze', label: '分析 (Analyze)', description: '分解並比較成分', keywords: ['比較', '對比', '區分'] },
+  { level: '評鑑', framework: 'bloom-evaluate', label: '評鑑 (Evaluate)', description: '依判準判斷和決定', keywords: ['評鑑', '批判', '判斷'] },
+  { level: '創造', framework: 'bloom-create', label: '創造 (Create)', description: '組合成新想法', keywords: ['設計', '發明', '建構'] },
+] as const;
 
-const BLOOM_LABELS: Record<string, string> = Object.fromEntries(BLOOM_LEVELS.map(l => [l.key, l.label]));
+const BLOOM_LABELS: Record<string, string> = Object.fromEntries(BLOOM_LEVELS.map(l => [l.level, l.label]));
 
 const SYSTEM_PROMPT_DISPLAY = `根據 Bloom's Taxonomy（布魯姆分類法）設計題目，確保題目符合認知層級要求。
 使用台灣教育術語，支援選擇題與簡答題。
@@ -34,34 +36,18 @@ const QUESTION_TYPE_CARDS = [
 ];
 
 const DIFFICULTY_BTNS = [
-  { value: 'easy', label: '入門' },
-  { value: 'mixed', label: '均勻' },
-  { value: 'hard', label: '進階' },
+  { value: 'easy', label: '簡單' },
+  { value: 'medium', label: '中等' },
+  { value: 'hard', label: '困難' },
+];
+
+// 認知層級：空字串 = 不指定，由 AI 依內容出題並逐題判定層級
+const BLOOM_FOCUS_BTNS = [
+  { value: '', label: '自動判定' },
+  ...BLOOM_LEVELS.map(l => ({ value: l.framework, label: l.level })),
 ];
 
 // ---------- 工具函式 ----------
-
-// difficulty → generate-questions API 的 difficulty + Bloom framework
-function toApiParams(difficulty: string) {
-  if (difficulty === 'easy') {
-    return { difficulty: 'easy', framework: 'bloom-understand' };
-  }
-  if (difficulty === 'hard') {
-    return { difficulty: 'hard', framework: 'bloom-evaluate' };
-  }
-  return { difficulty: 'medium', framework: '' };
-}
-
-// difficulty → 顯示用 bloom_level 與 difficulty 數字
-function toBoomMeta(difficulty: string): { bloomLevel: string; difficultyNum: number } {
-  if (difficulty === 'easy') {
-    return { bloomLevel: 'understand', difficultyNum: 2 };
-  }
-  if (difficulty === 'hard') {
-    return { bloomLevel: 'evaluate', difficultyNum: 5 };
-  }
-  return { bloomLevel: 'apply', difficultyNum: 3 };
-}
 
 // questionType → generate-questions API 的 types 陣列
 function toApiTypes(questionType: string): string[] {
@@ -87,20 +73,30 @@ function answerToIndex(answer: string) {
 }
 
 // 把 generate-questions 回傳格式轉成 BloomQuestion
-type RawQuestion = { type: string; question: string; options?: string[]; answer: string; explanation: string };
-function convertToBloom(q: RawQuestion, idx: number, bloomLevel: string, difficultyNum: number): BloomQuestion {
+// bloomLevel / learningObjective / difficulty 由 generate-questions（withBloom）逐題驗證後回傳
+type RawQuestion = {
+  type: string;
+  question: string;
+  options?: string[];
+  answer: string;
+  explanation: string;
+  bloomLevel?: BloomQuestion['bloom_level'];
+  learningObjective?: string;
+  difficulty?: number | null;
+};
+function convertToBloom(q: RawQuestion, idx: number): BloomQuestion {
   const cleanOpts = q.options?.map(stripOptionPrefix);
   const isShort = q.type === 'short' || q.type === 'short_answer';
   return {
     id: idx + 1,
     type: isShort ? 'short_answer' : 'multiple_choice',
-    bloom_level: bloomLevel,
-    difficulty: difficultyNum,
+    bloom_level: q.bloomLevel ?? null,
+    difficulty: q.difficulty ?? null,
     content: q.question,
     options: cleanOpts,
     correct_answer: isShort ? q.answer : answerToIndex(q.answer),
     explanation: q.explanation,
-    learning_objective: '',
+    learning_objective: q.learningObjective ?? '',
     estimated_time_minutes: 2,
   };
 }
@@ -116,7 +112,8 @@ export function BloomQuizGenerator() {
 
   const [contentInput, setContentInput] = useState('');
   const [questionType, setQuestionType] = useState('multiple_choice');
-  const [difficulty, setDifficulty] = useState('mixed');
+  const [difficulty, setDifficulty] = useState('medium');
+  const [bloomFocus, setBloomFocus] = useState('');
   const [numQuestions, setNumQuestions] = useState(10);
 
   const [output, setOutput] = useState<BloomOutput | null>(null);
@@ -134,16 +131,16 @@ export function BloomQuizGenerator() {
     setOutput(null);
     setIsGenerating(true);
     try {
-      const { difficulty: apiDiff, framework } = toApiParams(difficulty);
       const res = await fetch('/api/ai/generate-questions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           topic: contentInput,
           types: toApiTypes(questionType),
-          difficulty: apiDiff,
-          framework: framework || undefined,
+          difficulty,
+          framework: bloomFocus || undefined,
           count: numQuestions,
+          withBloom: true,
         }),
       });
       const text = await res.text();
@@ -163,17 +160,16 @@ export function BloomQuizGenerator() {
         return;
       }
 
-      const { bloomLevel, difficultyNum } = toBoomMeta(difficulty);
       setOutput({
         metadata: { topic: data.title },
-        questions: data.questions.map((q, i) => convertToBloom(q, i, bloomLevel, difficultyNum)),
+        questions: data.questions.map((q, i) => convertToBloom(q, i)),
       });
     } catch (e) {
       setGenError(e instanceof Error ? e.message : '網路錯誤，請重試');
     } finally {
       setIsGenerating(false);
     }
-  }, [contentInput, difficulty, numQuestions, questionType]);
+  }, [contentInput, difficulty, bloomFocus, numQuestions, questionType]);
 
   const handleDownload = useCallback(() => {
     if (!output) {
@@ -290,6 +286,24 @@ export function BloomQuizGenerator() {
                   <span>20</span>
                 </div>
               </div>
+              <div className="mb-4">
+                <p className="mb-2 text-sm font-semibold text-gray-700">認知層級</p>
+                <div className="flex flex-wrap gap-2">
+                  {BLOOM_FOCUS_BTNS.map(btn => (
+                    <button
+                      key={btn.value || 'auto'}
+                      type="button"
+                      onClick={() => setBloomFocus(btn.value)}
+                      className={`rounded-xl px-3 py-2 text-sm font-bold transition ${
+                        bloomFocus === btn.value ? 'bg-indigo-600 text-white' : 'border border-gray-200 bg-white text-gray-600 hover:border-gray-400'
+                      }`}
+                    >
+                      {btn.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-xs text-gray-400">每題的層級由 AI 依實際考的思考歷程判定，與難度無關</p>
+              </div>
               <div>
                 <p className="mb-2 text-sm font-semibold text-gray-700">難度等級</p>
                 <div className="flex gap-2">
@@ -347,14 +361,8 @@ export function BloomQuizGenerator() {
             <h2 className="mb-5 text-xl font-bold text-gray-900">Bloom's Taxonomy — 認知層級分類</h2>
             <div className="space-y-4">
               {BLOOM_LEVELS.map(level => (
-                <div key={level.key} className="rounded-xl border-l-4 border-indigo-500 bg-gray-50 py-3 pl-4">
-                  <div className="mb-1 flex items-center justify-between">
-                    <h3 className="font-bold text-gray-900">{level.label}</h3>
-                    <span className="rounded-full bg-indigo-600 px-2.5 py-0.5 text-xs font-semibold text-white">
-                      難度
-                      {level.difficulty}
-                    </span>
-                  </div>
+                <div key={level.level} className="rounded-xl border-l-4 border-indigo-500 bg-gray-50 py-3 pl-4">
+                  <h3 className="mb-1 font-bold text-gray-900">{level.label}</h3>
                   <p className="mb-2 text-sm text-gray-600">{level.description}</p>
                   <div className="flex flex-wrap gap-1.5">
                     {level.keywords.map(kw => <span key={kw} className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs text-indigo-700">{kw}</span>)}
@@ -422,17 +430,26 @@ export function BloomQuizGenerator() {
                           {idx + 1}
                         </span>
                         <div className="flex gap-1.5">
-                          <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-semibold text-indigo-700">
-                            {BLOOM_LABELS[q.bloom_level] ?? q.bloom_level}
+                          <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${q.bloom_level ? 'bg-indigo-100 text-indigo-700' : 'bg-gray-100 text-gray-500'}`}>
+                            {q.bloom_level ? BLOOM_LABELS[q.bloom_level] : '層級未判定'}
                           </span>
-                          <span className="rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-semibold text-orange-700">
-                            難度
-                            {' '}
-                            {q.difficulty}
-                          </span>
+                          {q.difficulty !== null && (
+                            <span className="rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-semibold text-orange-700">
+                              難度
+                              {' '}
+                              {q.difficulty}
+                              /5
+                            </span>
+                          )}
                         </div>
                       </div>
                       <p className="mb-3 text-sm font-medium text-gray-900">{q.content}</p>
+                      {q.learning_objective && (
+                        <p className="mb-3 text-xs text-gray-500">
+                          🎯 學習目標：
+                          {q.learning_objective}
+                        </p>
+                      )}
                       {q.options && q.options.length > 0 && (
                         <div className="mb-3 space-y-2">
                           {q.options.map((opt, oIdx) => (

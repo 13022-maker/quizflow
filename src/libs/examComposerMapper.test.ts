@@ -81,6 +81,17 @@ describe('quizToComposerImport', () => {
     expect(r.notes.withImage).toBe(1);
   });
 
+  it('題目有 AI 判定的認知層級時帶入；舊資料（null）沿用預設「記憶」', () => {
+    const r = quizToComposerImport('T', [
+      q({ bloomLevel: '分析' }),
+      q({ type: 'short_answer', bloomLevel: '創造' }),
+      q({ bloomLevel: null }),
+      q({ bloomLevel: '亂填' }),
+    ]);
+
+    expect(r.state.qs.map(x => x.bloom)).toEqual(['分析', '創造', '記憶', '記憶']);
+  });
+
   it('state 結構：v=1、單一單元以測驗標題命名、nextQ 接續', () => {
     const r = quizToComposerImport('常見資料結構', [q({}), q({})]);
 

@@ -5,6 +5,7 @@
 // 再開新分頁到 EXAM_COMPOSER_URL；工具載入時讀取並清掉這個 key。
 // state 結構必須與 exam-composer.html 內 sampleState() 的 v:1 格式一致。
 
+import { normalizeBloomLevel } from '@/lib/ai/bloomTagging';
 import { stripOptionLabel } from '@/lib/ai/optionText';
 import { extractClozeAnswers, stripClozeMarkers } from '@/lib/cloze';
 
@@ -20,6 +21,7 @@ export type ComposerSourceQuestion = {
   referenceAnswer: string | null;
   points: number;
   imageUrl: string | null;
+  bloomLevel?: string | null; // AI 判定的認知層級；舊題目為 null
 };
 
 type ComposerType = 'mc' | 'tf' | 'fill' | 'essay';
@@ -98,7 +100,8 @@ export function quizToComposerImport(
     const base = {
       id: `q${qs.length + 1}`,
       unit: UNIT_ID,
-      bloom: '記憶',
+      // 有 AI 判定的層級就帶入雙向細目表；沒有或無法辨識時沿用助手預設「記憶」
+      bloom: normalizeBloomLevel(q.bloomLevel) ?? '記憶',
       score: q.points,
       options: ['', '', '', ''],
     };

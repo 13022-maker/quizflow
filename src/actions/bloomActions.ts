@@ -4,6 +4,7 @@ import { auth } from '@clerk/nextjs/server';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 
+import { type BloomLevel, normalizeBloomLevel } from '@/lib/ai/bloomTagging';
 import { db } from '@/libs/DB';
 import { getDailyQuizQuota } from '@/libs/quizQuota-dao';
 import { questionSchema, quizSchema } from '@/models/Schema';
@@ -12,8 +13,8 @@ import { questionSchema, quizSchema } from '@/models/Schema';
 export type BloomQuestion = {
   id: number;
   type: 'multiple_choice' | 'short_answer';
-  bloom_level: string;
-  difficulty: number;
+  bloom_level: BloomLevel | null; // AI 逐題判定；null = AI 未給或無法辨識
+  difficulty: number | null; // 1–5，與認知層級無關
   content: string;
   options?: string[];
   correct_answer: number | string;
@@ -112,6 +113,8 @@ export async function createQuizWithBloomQuestions(
           referenceAnswer: q.type === 'short_answer'
             ? (typeof q.correct_answer === 'string' ? q.correct_answer : null)
             : null,
+          // client 傳來的值不信任，再驗一次只收六個層級之一
+          bloomLevel: normalizeBloomLevel(q.bloom_level),
           points: 1,
           position: i + 1,
         };
