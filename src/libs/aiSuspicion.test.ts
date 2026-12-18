@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { accumulateAnswerSuspicion, describeAiSuspicion, detectAiSuspicion, HONEYPOT_INSTRUCTION } from './aiSuspicion';
+import { accumulateAnswerSuspicion, applyAiPenalty, describeAiSuspicion, detectAiSuspicion, HONEYPOT_INSTRUCTION } from './aiSuspicion';
 
 describe('detectAiSuspicion', () => {
   it('陷阱欄位空白、作答時間正常 → 無標記', () => {
@@ -85,5 +85,20 @@ describe('accumulateAnswerSuspicion（逐題送出的適性學習）', () => {
   it('剛好 4 秒不算太快；沒有秒數不算', () => {
     expect(accumulateAnswerSuspicion(empty, { responseTimeSec: 4 })).toEqual(empty);
     expect(accumulateAnswerSuspicion(empty, {})).toEqual(empty);
+  });
+});
+
+describe('applyAiPenalty（偵測到 AI 代答以 0 分計算）', () => {
+  it('中了陷阱 → 0 分', () => {
+    expect(applyAiPenalty(87, ['honeypot'])).toBe(0);
+    expect(applyAiPenalty(87, ['honeypot', 'too_fast'])).toBe(0);
+  });
+
+  it('只有速度太快 → 不扣分（答得快的學生可能是真的會）', () => {
+    expect(applyAiPenalty(87, ['too_fast'])).toBe(87);
+  });
+
+  it('沒有疑慮 → 原分', () => {
+    expect(applyAiPenalty(87, [])).toBe(87);
   });
 });

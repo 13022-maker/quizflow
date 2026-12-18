@@ -46,10 +46,13 @@ export async function buildClassScoreReport(
     .select({
       studentKey: adaptiveStudentStateSchema.studentKey,
       updatedAt: adaptiveStudentStateSchema.updatedAt,
+      aiSuspectReasons: adaptiveStudentStateSchema.aiSuspectReasons,
     })
     .from(adaptiveStudentStateSchema)
     .where(eq(adaptiveStudentStateSchema.practiceId, practice.id));
   const updatedAtByKey = new Map(updatedAtRows.map(r => [r.studentKey, r.updatedAt]));
+  // 防 AI 代答：中了陷阱的學生以 0 分計算（見 src/libs/aiSuspicion.ts applyAiPenalty）
+  const aiKickedKeys = new Set(updatedAtRows.filter(r => r.aiSuspectReasons.includes('honeypot')).map(r => r.studentKey));
   const activeKeys = filterActiveStudentKeys(updatedAtByKey, dateRange);
   const visibleStudents = activeKeys
     ? students.filter(s => activeKeys.has(s.studentKey))
@@ -61,7 +64,7 @@ export async function buildClassScoreReport(
 
   const scoredStudents = visibleStudents.map(s => ({
     ...s,
-    ...calcAdaptiveScore(s.diagnosis),
+    ...calcAdaptiveScore(s.diagnosis, { aiKicked: aiKickedKeys.has(s.studentKey) }),
   }));
 
   const header = ['姓名', '學號', ...knowledgeColumns.map(k => k.name), '學習後分數', '總作答次數'];

@@ -89,6 +89,32 @@ describe('submitQuizResponse 邊界資料', () => {
     expect(rows).toHaveLength(2);
   });
 
+  it('防 AI 代答：陷阱欄位有值 → 以 0 分計算並標記；只有速度太快不扣分', async () => {
+    const quiz = await seedQuiz(nextOwner());
+    const qs = await db.insert(questionSchema).values([0, 1, 2].map(i => (
+      // 3 題單選，正解 a，各 1 分
+      { quizId: quiz.id, type: 'single_choice' as const, body: `Q${i}`, options: [{ id: 'a', text: 'A' }], correctAnswers: ['a'], points: 1, position: i }
+    ))).returning();
+    const allCorrect = Object.fromEntries(qs.map(q => [String(q.id), 'a']));
+
+    // 全對本應 3 分，中了陷阱 → 0 分
+    const trapped = await submitQuizResponse({ quizId: quiz.id, answers: allCorrect, honeypot: 'QF-7391', durationSec: 300 });
+
+    expect(trapped).toMatchObject({ score: 0, totalPoints: 3 });
+
+    // 3 題 5 秒（每題 < 4 秒）→ 只標記 too_fast，分數照算 3
+    const fast = await submitQuizResponse({ quizId: quiz.id, answers: allCorrect, durationSec: 5 });
+
+    expect(fast).toMatchObject({ score: 3, totalPoints: 3 });
+
+    const rows = await db.select().from(responseSchema).where(eq(responseSchema.quizId, quiz.id)).orderBy(responseSchema.id);
+
+    expect(rows.map(r => [r.score, r.aiSuspectReasons])).toEqual([
+      [0, ['honeypot']],
+      [3, ['too_fast']],
+    ]);
+  });
+
   it('同一位老師（尚無試用紀錄）的多名學生同時送出，全部成功', async () => {
     // 模擬下課鐘響全班同時按送出：每次送出都會呼叫 isUserProOrAbove(quiz.ownerId)
     // → ensureTrialRecord；老師若還沒有 user_trial 紀錄，並行請求會同時「查無 → INSERT」

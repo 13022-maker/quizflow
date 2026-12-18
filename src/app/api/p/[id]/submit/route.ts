@@ -29,7 +29,7 @@ import {
   parsePracticePageSubmission,
   scorePracticePageSubmission,
 } from '@/lib/practicePageSubmission';
-import { detectAiSuspicion } from '@/libs/aiSuspicion';
+import { applyAiPenalty, detectAiSuspicion } from '@/libs/aiSuspicion';
 import { db } from '@/libs/DB';
 import { practicePageShareSchema, practicePageSubmissionSchema, quizSchema } from '@/models/Schema';
 
@@ -152,6 +152,13 @@ export async function POST(
       return NextResponse.json({ ok: false, error: scored.error }, { status: 409 });
     }
 
+    // 防 AI 代答：中了陷阱以 0 分計算（只有速度太快只標記不扣分）
+    const aiSuspectReasons = detectAiSuspicion({
+      honeypot: submission.honeypot,
+      durationSec: submission.durationSec,
+      questionCount: answerKey.items.length,
+    });
+
     const [inserted] = await db
       .insert(practicePageSubmissionSchema)
       .values({
@@ -159,16 +166,12 @@ export async function POST(
         sessionId: submission.sessionId,
         className: submission.className,
         studentName: submission.studentName,
-        score: scored.score,
+        score: applyAiPenalty(scored.score, aiSuspectReasons),
         maxScore: scored.maxScore,
         detail: scored.detail,
         resultToken: generateResultToken(),
         durationSec: submission.durationSec ?? null,
-        aiSuspectReasons: detectAiSuspicion({
-          honeypot: submission.honeypot,
-          durationSec: submission.durationSec,
-          questionCount: answerKey.items.length,
-        }),
+        aiSuspectReasons,
       })
       .onConflictDoNothing({ target: [practicePageSubmissionSchema.shareId, practicePageSubmissionSchema.sessionId] })
       .returning();

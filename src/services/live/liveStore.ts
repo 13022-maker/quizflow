@@ -556,11 +556,11 @@ export async function verifyPlayerToken(
   return row ? { playerId: row.id, aiSuspected: row.aiSuspected } : null;
 }
 
-// 防 AI 代答：陷阱被填寫時標記該學生（之後作答 API 拒收）
+// 防 AI 代答：陷阱被填寫時標記該學生並以 0 分計算（之後作答 API 拒收，分數不會再增加）
 export async function markPlayerAiSuspected(gameId: number, playerId: number): Promise<void> {
   await db
     .update(livePlayerSchema)
-    .set({ aiSuspected: true })
+    .set({ aiSuspected: true, score: 0 })
     .where(and(eq(livePlayerSchema.gameId, gameId), eq(livePlayerSchema.id, playerId)));
 }
 
