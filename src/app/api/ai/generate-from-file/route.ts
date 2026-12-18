@@ -8,6 +8,7 @@ import { NextResponse } from 'next/server';
 import { PDFDocument } from 'pdf-lib';
 
 import { checkAndIncrementAiUsage } from '@/actions/aiUsageActions';
+import { parseBloomTags, resolveBloomOptions } from '@/lib/ai/bloomTagging';
 import { buildCodeSnippetRule } from '@/lib/ai/codeSnippetPrompt';
 import { attachDiagramSvgs } from '@/lib/ai/diagramSvg';
 import { buildNoFigureReferenceRule } from '@/lib/ai/figureReferencePrompt';
@@ -142,10 +143,11 @@ async function generateWithClaude(
   return (message.content[0] as { type: string; text: string }).text ?? '';
 }
 
+// 難度只描述「多少學生答得出來」，不綁 Bloom 認知層級（層級由 bloomMix / withBloom 另外控制）
 const DIFF_LABELS: Record<string, string> = {
-  easy: '簡單（基礎記憶型）',
-  medium: '中等（理解應用型）',
-  hard: '困難（分析評估型）',
+  easy: '簡單（預期約八成學生能答對）',
+  medium: '中等（預期約一半學生能答對）',
+  hard: '困難（預期約兩成學生能答對）',
 };
 
 const TYPE_LABELS: Record<string, string> = {
@@ -236,6 +238,15 @@ export async function POST(request: Request) {
   }
 
   const diffLabel = DIFF_LABELS[difficulty] || '中等';
+  // Bloom 認知層級配比 / 逐題標註（音檔聽力題不套用）；bloomMix 由前端以 JSON 字串放在 FormData
+  const bloom = isAudio
+    ? { tag: false, promptSuffix: '' }
+    : resolveBloomOptions({
+      withBloom: formData.get('withBloom'),
+      bloomMix: formData.get('bloomMix'),
+      types,
+      countPerType: count,
+    });
   const typesPrompt = types.map(t => `- ${TYPE_LABELS[t]}，共 ${count} 題`).join('\n');
   // 只放老師勾選的題型範例；沒勾選的題型完全不出現在 prompt 裡（防呆：空陣列退回 mc 範例）
   const questionsExample = types
@@ -294,7 +305,7 @@ ${hasListening ? '單選題（mc）與聽力題（listening）' : '單選題（m
 - type 必須為 "listening"
 - 必須提供 listeningText 欄位：根據文件內容改寫成口語化的短文或對話，模擬真實聽力情境
 - listeningText 控制在 50-200 字`
-  : ''}${buildCodeSnippetRule()}${buildSingleAnswerRule()}${buildNoFigureReferenceRule()}
+  : ''}${buildCodeSnippetRule()}${buildSingleAnswerRule()}${buildNoFigureReferenceRule()}${bloom.promptSuffix}
 
 若某題(限選擇題 mc、是非題 tf、填空題 fill)的內容適合用圖表輔助理解（流程步驟、兩者比較、時間先後、概念之間的關係），在該題 JSON 加一個 "diagram" 欄位，格式為以下 4 種之一（不適合就完全不要加這個欄位，不是每題都需要圖，大部分題目不需要）：
 - 流程：{"type":"flow","steps":["步驟1","步驟2",...]}（2-6 步）
@@ -480,6 +491,13 @@ ${hasListening ? '單選題（mc）與聽力題（listening）' : '單選題（m
     // 圖解:mc/tf/fill 題型若 AI 判斷需要,附上 diagramSvg(fail-open,失敗就不附圖)
     if (result.questions) {
       attachDiagramSvgs(result.questions);
+    }
+
+    // Bloom 標註：逐題驗證 AI 回傳的層級／學習目標／難度，驗證不過的欄位給 null
+    if (bloom.tag && Array.isArray(result.questions)) {
+      for (const q of result.questions) {
+        Object.assign(q, parseBloomTags(q));
+      }
     }
 
     return NextResponse.json(result);

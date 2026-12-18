@@ -10,7 +10,7 @@
 const FENCE = '```';
 
 /**
- * @param field 題目文字所在的 JSON 欄位名稱（大多是 question；bloom-studio 是 content；aiActions 是 body）
+ * @param field 題目文字所在的 JSON 欄位名稱（大多是 question；aiActions 是 body）
  */
 export function buildCodeSnippetRule(field = 'question'): string {
   const example = `"${field}": "下列 C++ 程式執行後的輸出為何？\\n${FENCE}cpp\\n#include <iostream>\\nusing namespace std;\\nint main() {\\n    int x = 3;\\n    cout << x * 2;\\n    return 0;\\n}\\n${FENCE}"`;

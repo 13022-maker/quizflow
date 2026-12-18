@@ -124,10 +124,11 @@ async function fetchGoogleDocText(docId: string): Promise<string> {
   return text;
 }
 
+// 難度只描述「多少學生答得出來」，不綁 Bloom 認知層級
 const DIFF_LABELS: Record<string, string> = {
-  easy: '簡單（基礎記憶型）',
-  medium: '中等（理解應用型）',
-  hard: '困難（分析評估型）',
+  easy: '簡單（預期約八成學生能答對）',
+  medium: '中等（預期約一半學生能答對）',
+  hard: '困難（預期約兩成學生能答對）',
 };
 
 const TYPE_LABELS: Record<string, string> = {

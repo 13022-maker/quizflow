@@ -66,7 +66,6 @@ describe('所有選擇題出題 prompt 都有注入 buildSingleAnswerRule', () =
     'src/app/api/ai/generate-from-url/route.ts',
     'src/app/api/ai/regenerate-question/[id]/route.ts',
     'src/app/api/ai/generate-remedial/route.ts',
-    'src/app/api/ai/bloom-studio/route.ts',
     'src/actions/aiActions.ts',
   ];
 

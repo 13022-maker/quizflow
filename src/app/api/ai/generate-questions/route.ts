@@ -8,6 +8,7 @@ import { GoogleGenAI } from '@google/genai';
 import { NextResponse } from 'next/server';
 
 import { checkAndIncrementAiUsage } from '@/actions/aiUsageActions';
+import { parseBloomTags, resolveBloomOptions } from '@/lib/ai/bloomTagging';
 import { buildClozeCausalChainNote } from '@/lib/ai/clozeNote';
 import { buildCodeSnippetRule } from '@/lib/ai/codeSnippetPrompt';
 import { attachDiagramSvgs } from '@/lib/ai/diagramSvg';
@@ -21,10 +22,11 @@ export const maxDuration = 60;
 
 const gemini = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY ?? '' });
 
+// 難度只描述「多少學生答得出來」，不綁 Bloom 認知層級（層級由命題框架 / withBloom 另外控制）
 const DIFF_LABELS: Record<string, string> = {
-  easy: '簡單（基礎記憶型）',
-  medium: '中等（理解應用型）',
-  hard: '困難（分析評估型）',
+  easy: '簡單（預期約八成學生能答對）',
+  medium: '中等（預期約一半學生能答對）',
+  hard: '困難（預期約兩成學生能答對）',
 };
 
 const TYPE_LABELS: Record<string, string> = {
@@ -64,9 +66,11 @@ export async function POST(request: Request) {
   }
 
   const body = await request.json();
-  const { topic, types = ['mc'], difficulty = 'medium', framework } = body;
+  const { topic, types = ['mc'], difficulty = 'medium', framework, withBloom, bloomMix } = body;
   const hasListening = (types as string[]).includes('listening');
   const count = Math.min(Number(body.count) || 5, hasListening ? 5 : 20);
+  // Bloom：withBloom / 層級配比 / bloom-* 框架 → 逐題標註認知層級、學習目標、難度（見 src/lib/ai/bloomTagging.ts）
+  const bloom = resolveBloomOptions({ withBloom, bloomMix, framework, types: types as string[], countPerType: count });
 
   if (!topic?.trim()) {
     return NextResponse.json({ error: '請輸入主題或內容' }, { status: 400 });
@@ -209,7 +213,8 @@ export async function POST(request: Request) {
   };
 
   // 白名單檢查：找不到 key 視為未指定，prompt 完全不變
-  const frameworkPrefix = (typeof framework === 'string' && FRAMEWORK_PROMPTS[framework]) || '';
+  // 有層級配比時，單一層級的 bloom-* 框架與配比互相矛盾，以配比為準
+  const frameworkPrefix = (!bloom.overridesFramework && typeof framework === 'string' && FRAMEWORK_PROMPTS[framework]) || '';
 
   const diffLabel = DIFF_LABELS[difficulty] ?? '中等';
   const selectedTypes = types as string[];
@@ -278,7 +283,7 @@ ${typesPrompt}
 ${questionsExample}
   ]
 }
-每種題型各出 ${count} 題，只出勾選的題型，所有文字使用繁體中文。${answerDistNote}${listeningNote}${clozeNote}${diagramNote}${buildCodeSnippetRule()}${buildSingleAnswerRule()}${buildNoFigureReferenceRule()}`;
+每種題型各出 ${count} 題，只出勾選的題型，所有文字使用繁體中文。${answerDistNote}${listeningNote}${clozeNote}${diagramNote}${buildCodeSnippetRule()}${buildSingleAnswerRule()}${buildNoFigureReferenceRule()}${bloom.promptSuffix}`;
 
   // 主用 Gemini，過載時 fallback Claude
   let raw: string;
@@ -405,6 +410,13 @@ ${questionsExample}
   // 圖解:mc/tf/fill 題型若 AI 判斷需要,附上 diagramSvg(fail-open,失敗就不附圖)
   if (result.questions) {
     attachDiagramSvgs(result.questions);
+  }
+
+  // Bloom 標註：逐題驗證 AI 回傳的層級／學習目標／難度，驗證不過的欄位給 null，不硬貼預設值
+  if (bloom.tag && Array.isArray(result.questions)) {
+    for (const q of result.questions) {
+      Object.assign(q, parseBloomTags(q));
+    }
   }
 
   return NextResponse.json(result);

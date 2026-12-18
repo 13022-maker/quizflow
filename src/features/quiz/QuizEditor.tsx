@@ -89,6 +89,7 @@ type AIGeneratedQuestion = {
   audioUrl?: string; // 聽力題 TTS 音檔 URL
   audioDurationSec?: number; // 聽力題音檔秒數（Live Mode 計時用）
   diagramSvg?: string; // AI 自動生成的圖解 SVG(mc/tf/fill 題型才可能有)
+  bloomLevel?: string | null; // AI 判定的 Bloom 認知層級（server 端會再驗證）
 };
 
 // 匯入中的 pending 題目（灰階 preview 用，API 未完成前暫代）

@@ -183,4 +183,18 @@ describe('buildQuestionInsertRows', () => {
 
     expect(rows[0]!.points).toBe(1);
   });
+
+  it('bloomLevel：AI 判定的層級原樣存入；沒給或亂給存 null', () => {
+    const rows = buildQuestionInsertRows(
+      [
+        { type: 'short', question: 'Q1', answer: 'A', bloomLevel: '創造' },
+        { type: 'short', question: 'Q2', answer: 'A' },
+        { type: 'short', question: 'Q3', answer: 'A', bloomLevel: '亂填' as never },
+      ],
+      1,
+      1,
+    );
+
+    expect(rows.map(r => r.bloomLevel)).toEqual(['創造', null, null]);
+  });
 });

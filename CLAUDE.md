@@ -131,7 +131,6 @@ Free 方案**可以**使用 AI 出題，有每月額度：每月 30 次（`src/u
 - Claude 模型 id：
   - `claude-sonnet-4-6`：`generateAIText` 預設，涵蓋出題、簡答批改、弱點分析、班級建議
   - `claude-opus-4-8`：適性學習科目生成（`src/libs/adaptive/`，開 adaptive thinking）
-  - `claude-haiku-4-5-20251001`：`bloom-studio`
 - 語音合成：OpenAI `tts-1`；客語走 Google Translate TTS（`/api/ai/tts`）
 - 共用 AI 邏輯放在 `src/lib/ai/`；各功能的 API route 在 `src/app/api/ai/`，適性學習在 `src/libs/adaptive/`
 
@@ -200,7 +199,7 @@ STRIPE_SECRET_KEY=any_fake_value
 - **.next 快取損壞**：修復方式 `rm -rf .next && npm run dev`
 - **手機版 PDF 頁數範圍選擇器**：flex 不 wrap 在 375px 溢出，改 `flex-wrap` + 調整 padding
 - **程式題缺程式碼**：出題 prompt 從沒要求附程式碼又規定「不要 markdown」，AI 出「下列程式的輸出為何？」卻不給程式碼。修法：各出題 prompt 加 `buildCodeSnippetRule()`（`src/lib/ai/codeSnippetPrompt.ts`），程式碼一律以 ```lang 圍欄存在題目 body（不加 DB 欄位）；`ensureCodeSnippets()`（`src/lib/codeBlock.ts`）把 AI 放錯欄位的程式碼併回並偵測缺漏；顯示端一律用 `QuestionBody` 元件（等寬 `<pre><code>`，React escape 無 XSS），Word / 練習頁匯出同步支援
-- **單選題出現兩個正解**：否定題幹（「下列何者不是網域名稱的一部分？」）AI 拿相鄰概念（URL 的「協定」）當干擾項，結果也成立。修法：各選擇題出題 prompt（generate-questions / from-file / from-url / regenerate / remedial / bloom-studio / aiActions / 備課助手）串接 `buildSingleAnswerRule()`（`src/lib/ai/singleAnswerPrompt.ts`）：正解唯一、否定題幹干擾項須符合正向條件、選項用語精確、輸出前逐題自我檢查、explanation 說明各干擾項為何錯（無詳解欄位時傳 `explanationField: null`，不新增輸出欄位）
+- **單選題出現兩個正解**：否定題幹（「下列何者不是網域名稱的一部分？」）AI 拿相鄰概念（URL 的「協定」）當干擾項，結果也成立。修法：各選擇題出題 prompt（generate-questions / from-file / from-url / regenerate / remedial / aiActions / 備課助手）串接 `buildSingleAnswerRule()`（`src/lib/ai/singleAnswerPrompt.ts`）：正解唯一、否定題幹干擾項須符合正向條件、選項用語精確、輸出前逐題自我檢查、explanation 說明各干擾項為何錯（無詳解欄位時傳 `explanationField: null`，不新增輸出欄位）
 
 ## 功能規格（已實作）
 
@@ -290,6 +289,13 @@ STRIPE_SECRET_KEY=any_fake_value
   - dashboard/vocab 列表卡片右上「⋯」menu（`VocabActionsMenu.tsx`）：上架/下架（`PublishVocabDialog.tsx` 選 category/grade）、複製公開連結、刪除
   - 卡片顯示「✅ 已上架市集 · N 人複製」徽章；forkCount 用原子 SQL increment 跟 quiz 對齊
   - **不**做 description / tags / slug / publishedAt（scope 簡化，未來需要再補）
+- **Bloom 認知層級命題**（`src/lib/ai/bloomTagging.ts`）：
+  - AI 逐題回傳 `bloom_level` / `learning_objective` / `difficulty`（Zod 驗證，無法辨識給 null，不硬貼），存 `question.bloom_level`；觸發條件：`withBloom`、有效 `bloomMix`、或選了 `bloom-*` 命題框架
+  - 層級與難度是兩件事：難度（easy/medium/hard、1–5）只描述預期答對率，不綁層級
+  - 層級配比 `bloomMix`（百分比、總和 100，預設 30/30/20/10/5/5 對齊雙向細目表「記憶＋理解 ≤ 70%」），最大餘數法分題；沒勾簡答題時創造併入評鑑；配比蓋過單一 `bloom-*` 框架。文字出題（`generate-questions`）與上傳教材出題（`generate-from-file`，FormData 傳 JSON 字串）都支援
+  - 評鑑題題幹必須給判準、創造題一律簡答並在 answer 附評分規準（`buildBloomQualityRule`）
+  - 用語統一「評鑑」（「評估」視為別名）；舊 `bloom-studio` route 已刪除（無 UI 呼叫），Bloom 出題頁走 `generate-questions`
+  - 匯出段考命題助手帶入題目的 `bloom_level`，舊題目沿用「記憶」
 - 適性學習班級儀表板「匯出班級成績」新增 Google Sheet 匯出選項（借用 Clerk 既有 Google 登入連線 + Sheets API v4，每次建一張新表；CSV 下載維持原樣）
 
 ### 🔥 下一步優先順序（依序開發）

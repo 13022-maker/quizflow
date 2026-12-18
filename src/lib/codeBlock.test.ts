@@ -210,7 +210,7 @@ describe('ensureCodeSnippets', () => {
     expect(ensureCodeSnippets([null, 3, { foo: 1 }])).toEqual({ repaired: 0, missing: [] });
   });
 
-  it('支援自訂欄位名稱（bloom-studio 用 content）', () => {
+  it('支援自訂欄位名稱（例如 content）', () => {
     const questions = [{ content: '下列程式輸出？', code: 'x = 1' }];
     ensureCodeSnippets(questions, 'content');
 

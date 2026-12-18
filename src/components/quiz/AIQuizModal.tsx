@@ -14,10 +14,12 @@
 
 import { useRef, useState } from 'react';
 
+import { BLOOM_LEVELS, type BloomLevel, type BloomMix, DEFAULT_BLOOM_MIX } from '@/lib/ai/bloomTagging';
 import { type QuizModelChoice, resolveQuizModelChoice } from '@/lib/ai/quizModelOptions';
 import { probeAudioDuration } from '@/lib/audioDuration';
 
 import { AIModelPicker } from './AIModelPicker';
+import { BloomMixEditor, bloomMixTotal } from './BloomMixEditor';
 import { MissingCodeWarning } from './MissingCodeWarning';
 import { buildChapters, type PdfChapter } from './pdfChapters';
 
@@ -47,6 +49,7 @@ type GeneratedQuestion = {
   audioDurationSec?: number; // 聽力題音檔秒數（Live Mode 計時用）
   imageUrl?: string; // 題目圖片網址（目前只有「題庫匯入」PDF 模式會帶，自動比對出的圖已上傳到 Blob）
   diagramSvg?: string; // AI 自動生成的圖解 SVG(mc/tf/fill 題型才可能有;由 generate-questions/generate-from-file 附上)
+  bloomLevel?: BloomLevel | null; // AI 判定的 Bloom 認知層級（有開層級配比時才有）
 };
 
 type GeneratedResult = {
@@ -177,6 +180,12 @@ export default function AIQuizModal({ defaultTopic, onImport, onClose, isPro }: 
   const hasListening = types.includes('listening');
   const maxCount = hasListening ? 5 : 20;
   const effectiveCount = Math.min(count, maxCount);
+
+  // Bloom 認知層級配比（文字 / 上傳教材出題共用）：開啟後 AI 依配比出題並逐題標註層級
+  const [useBloomMix, setUseBloomMix] = useState(false);
+  const [bloomMix, setBloomMix] = useState<BloomMix>(DEFAULT_BLOOM_MIX);
+  const bloomMixApplies = useBloomMix && (mode === 'text' || mode === 'file');
+  const bloomMixInvalid = bloomMixApplies && bloomMixTotal(bloomMix) !== 100;
 
   // Text mode
   const [topic, setTopic] = useState(defaultTopic ?? '');
@@ -457,6 +466,8 @@ export default function AIQuizModal({ defaultTopic, onImport, onClose, isPro }: 
             difficulty,
             // 命題框架選填：空字串時不送（server 端會視為未指定）
             framework: framework || undefined,
+            // Bloom 層級配比：有開才送（server 端會蓋過單一層級的 bloom-* 框架）
+            bloomMix: bloomMixApplies ? bloomMix : undefined,
           }),
         });
         if (!res.ok) {
@@ -518,6 +529,9 @@ export default function AIQuizModal({ defaultTopic, onImport, onClose, isPro }: 
         fd.append('count', String(effectiveCount));
         fd.append('difficulty', difficulty);
         fd.append('model', resolveQuizModelChoice(model, isPro));
+        if (bloomMixApplies) {
+          fd.append('bloomMix', JSON.stringify(bloomMix));
+        }
         setStep('AI 分析內容中…');
         const res = await fetch('/api/ai/generate-from-file', { method: 'POST', credentials: 'include', body: fd });
         if (!res.ok) {
@@ -670,6 +684,7 @@ export default function AIQuizModal({ defaultTopic, onImport, onClose, isPro }: 
   const canGenerate = mode === 'exambank'
     ? (examBankInput === 'paste' ? examBankText.trim().length > 0 : examBankFile !== null)
     : types.length > 0
+      && !bloomMixInvalid
       && (mode === 'text'
         ? topic.trim().length > 0
         : mode === 'file'
@@ -686,13 +701,15 @@ export default function AIQuizModal({ defaultTopic, onImport, onClose, isPro }: 
           : '')
     : !types.length
         ? '請至少選擇一種題型'
-        : mode === 'text' && !topic.trim()
-          ? '請輸入主題，或點上方範例快速開始'
-          : mode === 'file' && files.length === 0
-            ? '請上傳一份教材檔案'
-            : mode === 'url' && !sourceUrl.trim()
-              ? '請貼入 YouTube 或 Google Docs 連結'
-              : '';
+        : bloomMixInvalid
+          ? 'Bloom 層級配比合計需為 100%'
+          : mode === 'text' && !topic.trim()
+            ? '請輸入主題，或點上方範例快速開始'
+            : mode === 'file' && files.length === 0
+              ? '請上傳一份教材檔案'
+              : mode === 'url' && !sourceUrl.trim()
+                ? '請貼入 YouTube 或 Google Docs 連結'
+                : '';
 
   // ─── Render ────────────────────────────────────────────
   return (
@@ -1376,6 +1393,29 @@ export default function AIQuizModal({ defaultTopic, onImport, onClose, isPro }: 
             </div>
           )}
 
+          {/* Bloom 認知層級配比（文字 / 上傳教材出題） */}
+          {(mode === 'text' || mode === 'file') && (
+            <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-indigo-800">
+                <input
+                  type="checkbox"
+                  checked={useBloomMix}
+                  onChange={e => setUseBloomMix(e.target.checked)}
+                  className="size-4 accent-indigo-600"
+                />
+                依 Bloom 認知層級配比出題（預設對齊雙向細目表）
+              </label>
+              {useBloomMix && (
+                <div className="mt-2">
+                  <BloomMixEditor value={bloomMix} onChange={setBloomMix} />
+                  <p className="mt-1 text-xs text-indigo-700/70">
+                    題數為所有題型合計；沒勾簡答題時不出創造題，比例併入評鑑。每題會標註 AI 判定的層級，匯出段考命題助手時帶入
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* ── Error / Warning ── */}
           {error && (
             <div className={`rounded-xl border px-4 py-3 text-sm ${
@@ -1412,6 +1452,16 @@ export default function AIQuizModal({ defaultTopic, onImport, onClose, isPro }: 
                 {' '}
                 題，確認後匯入編輯器
               </p>
+              {result.questions.some(q => q.bloomLevel) && (
+                <p className="mt-1 text-xs text-indigo-700">
+                  認知層級：
+                  {BLOOM_LEVELS
+                    .map(l => [l, result.questions.filter(q => q.bloomLevel === l).length] as const)
+                    .filter(([, n]) => n > 0)
+                    .map(([l, n]) => `${l} ${n}`)
+                    .join('、')}
+                </p>
+              )}
             </div>
           )}
 
