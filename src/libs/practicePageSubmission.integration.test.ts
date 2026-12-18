@@ -128,6 +128,27 @@ describe('練習頁成績送出（submit API + 結果頁 + 老師端查詢）', 
     expect((await listOwnedPracticeShares('user_other', quizId)).some(s => s.id === choiceId)).toBe(false);
   });
 
+  it('防 AI 代答：陷阱欄位有值 → 以 0 分計算並標記；只有速度太快不扣分', async () => {
+    const { choiceId } = await seed();
+
+    // 答案 [1, 2, 0] 全對本應 100 分，但填了陷阱 → 0 分
+    const res = await post(choiceId, { sessionId: S1, className: '301', studentName: '甲', answers: [1, 2, 0], honeypot: 'QF-7391', durationSec: 300 });
+
+    expect(await res.json()).toMatchObject({ ok: true, score: 0, maxScore: 100 });
+
+    // 3 題 5 秒（每題 < 4 秒）→ 標記 too_fast，但分數照算 100
+    const res2 = await post(choiceId, { sessionId: S2, className: '301', studentName: '乙', answers: [1, 2, 0], durationSec: 5 });
+
+    expect(await res2.json()).toMatchObject({ ok: true, score: 100 });
+
+    const rows = await getPracticePageSubmissions(choiceId);
+
+    expect(rows.map(r => [r.studentName, r.score, r.aiSuspectReasons])).toEqual([
+      ['甲', 0, ['honeypot']],
+      ['乙', 100, ['too_fast']],
+    ]);
+  });
+
   it('同一 session 重送：不重複寫入，回傳第一次的結果（即使第二次答案不同）', async () => {
     const { choiceId } = await seed();
     const first = await (await post(choiceId, { sessionId: S1, className: '301', studentName: '甲', answers: [0, 0, 1] })).json();

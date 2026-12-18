@@ -106,13 +106,20 @@ export default async function AdaptiveBoardPage({
     .select({ studentKey: adaptiveStudentStateSchema.studentKey, reasons: adaptiveStudentStateSchema.aiSuspectReasons })
     .from(adaptiveStudentStateSchema)
     .where(eq(adaptiveStudentStateSchema.practiceId, practice.id));
-  const suspicion = new Map(suspicionRows.map(r => [r.studentKey, describeAiSuspicion(r.reasons)]));
-  const students: { studentKey: string; displayName: string; aiSuspicion: string | null; diagnosis: KnowledgeDiagnosis[] }[]
+  const suspicion = new Map(suspicionRows.map(r => [r.studentKey, r.reasons]));
+  const students: {
+    studentKey: string;
+    displayName: string;
+    aiSuspicion: string | null;
+    aiKicked: boolean; // 中了陷阱 → 學習後分數以 0 分計算
+    diagnosis: KnowledgeDiagnosis[];
+  }[]
     = await Promise.all(
       states.map(async s => ({
         studentKey: s.studentId,
         displayName: names.get(s.studentId) ?? s.studentId,
-        aiSuspicion: suspicion.get(s.studentId) ?? null,
+        aiSuspicion: describeAiSuspicion(suspicion.get(s.studentId) ?? []),
+        aiKicked: (suspicion.get(s.studentId) ?? []).includes('honeypot'),
         diagnosis: await service.engine.getDiagnosis(s.studentId),
       })),
     );
@@ -154,7 +161,7 @@ export default async function AdaptiveBoardPage({
 
   const scoredStudents = students.map(s => ({
     ...s,
-    ...calcAdaptiveScore(s.diagnosis),
+    ...calcAdaptiveScore(s.diagnosis, { aiKicked: s.aiKicked }),
   }));
 
   // 依網址 ?sort= 排序（無分數者視為最低分排在後面）；未指定則維持加入順序

@@ -8,7 +8,7 @@ import type { GradeResult } from '@/lib/ai/gradeShortAnswer';
 import { gradeShortAnswer } from '@/lib/ai/gradeShortAnswer';
 import { gradeClozeAnswers } from '@/lib/cloze';
 import { getMultiBlankCount, joinBlankAnswers, numberBlanks } from '@/lib/fillBlank';
-import { detectAiSuspicion } from '@/libs/aiSuspicion';
+import { applyAiPenalty, detectAiSuspicion } from '@/libs/aiSuspicion';
 import { db } from '@/libs/DB';
 import { isUserProOrAbove } from '@/libs/Plan';
 import type { AnswerKeyEntry } from '@/libs/quizRedaction';
@@ -228,6 +228,10 @@ async function submitQuizResponseInner(data: SubmitInput): Promise<SubmitResult 
     });
   }
 
+  // 防 AI 代答：中了陷阱以 0 分計算（速度太快只標記不扣分，見 src/libs/aiSuspicion.ts）
+  const aiSuspectReasons = detectAiSuspicion({ honeypot, durationSec, questionCount: questions.length });
+  const finalScore = applyAiPenalty(score, aiSuspectReasons);
+
   // 寫入 response
   const [inserted] = await db
     .insert(responseSchema)
@@ -235,11 +239,11 @@ async function submitQuizResponseInner(data: SubmitInput): Promise<SubmitResult 
       quizId,
       studentName: studentName || null,
       studentEmail: studentEmail || null,
-      score,
+      score: finalScore,
       totalPoints,
       leaveCount: leaveCount ?? 0,
       durationSec: durationSec ?? null,
-      aiSuspectReasons: detectAiSuspicion({ honeypot, durationSec, questionCount: questions.length }),
+      aiSuspectReasons,
     })
     .returning();
 
@@ -267,7 +271,7 @@ async function submitQuizResponseInner(data: SubmitInput): Promise<SubmitResult 
 
   return {
     responseId: inserted.id,
-    score,
+    score: finalScore,
     totalPoints,
     details,
     ...(quiz?.showAnswers && { answerKey: questions.map(answerKeyFor) }),
@@ -399,6 +403,14 @@ export async function gradeShortAnswerByTeacher(input: {
       questionPoints: a.qPoints,
     });
   }
+
+  // 防 AI 代答：中了陷阱的作答不論怎麼複核都維持 0 分
+  const [responseRow] = await db
+    .select({ aiSuspectReasons: responseSchema.aiSuspectReasons })
+    .from(responseSchema)
+    .where(eq(responseSchema.id, row.answer.responseId))
+    .limit(1);
+  newScore = applyAiPenalty(newScore, responseRow?.aiSuspectReasons ?? []);
 
   // 4. UPDATE response.score（totalPoints 不變：簡答題滿分在 submit 已加進去）
   const [updated] = await db

@@ -87,6 +87,15 @@ export function accumulateAnswerSuspicion(
   return { reasons, fastCount };
 }
 
+/**
+ * 偵測到 AI 代答以 0 分計算（使用者 2026-12-18 決定）。
+ * 只看陷阱（honeypot）：真人看不到也碰不到，幾乎不會誤判；
+ * 速度太快（too_fast）只標記不扣分，因為程度好的學生也可能答得很快。
+ */
+export function applyAiPenalty(score: number, reasons: readonly string[]): number {
+  return reasons.includes('honeypot') ? 0 : score;
+}
+
 /** 成績頁 / CSV 用的中文說明；無有效理由回傳 null */
 export function describeAiSuspicion(reasons: readonly string[]): string | null {
   const labels = reasons
