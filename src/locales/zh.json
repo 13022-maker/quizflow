@@ -437,20 +437,20 @@
     "student_danger": "🚨 多次離開頁面已被記錄，老師將會看到此記錄（已離開 {count} 次）"
   },
   "AdaptiveDeepening": {
-      "title": "🧭 本週診斷",
-      "started": "已開始 {started}/{total} 人",
-      "mastered_all": "全部精熟 {count} 人",
-      "weakest": "最低知識點：{name}（平均掌握率 {pct}%）",
-      "not_started": "尚無人開始",
-      "flagged": "被標記 {count} 人（AI 標記 {ai}、離開異常 {leave}）",
-      "flagged_note": "標記只是抽問訊號，不判定作弊：秒答可能是真的會，離開可能是查生字或看講義。請列入抽問名單，問過程不問答案。",
-      "advice_reteach": "建議：最低知識點平均掌握率低於 50%，全班重講 10 分鐘，換例子、不硬刷題。",
-      "advice_peer_teaching": "建議：最低知識點平均掌握率 50–80%，小組互教（已精熟教未精熟），老師巡視抽問。",
-      "advice_challenge": "建議：各知識點平均掌握率皆高於 80%，進填充／變體挑戰，時間留給個人輔導。",
-      "advice_no_data": "建議：尚無作答資料，先確認學生是否已加入並開始作答。",
-      "tier_a": "建議 A 鷹架",
-      "tier_b": "建議 B 標準",
-      "tier_c": "建議 C 挑戰",
-      "tier_title": "依目前掌握度的分層建議，只是建議、不是標籤，學生可自己往上挑戰"
+    "title": "🧭 本週診斷",
+    "started": "已開始 {started}/{total} 人",
+    "mastered_all": "全部精熟 {count} 人",
+    "weakest": "最低知識點：{name}（平均掌握率 {pct}%）",
+    "not_started": "尚無人開始",
+    "flagged": "被標記 {count} 人（AI 標記 {ai}、離開異常 {leave}）",
+    "flagged_note": "標記只是抽問訊號，不判定作弊：秒答可能是真的會，離開可能是查生字或看講義。請列入抽問名單，問過程不問答案。",
+    "advice_reteach": "建議：最低知識點平均掌握率低於 50%，全班重講 10 分鐘，換例子、不硬刷題。",
+    "advice_peer_teaching": "建議：最低知識點平均掌握率 50–80%，小組互教（已精熟教未精熟），老師巡視抽問。",
+    "advice_challenge": "建議：各知識點平均掌握率皆高於 80%，進填充／變體挑戰，時間留給個人輔導。",
+    "advice_no_data": "建議：尚無作答資料，先確認學生是否已加入並開始作答。",
+    "tier_a": "建議 A 鷹架",
+    "tier_b": "建議 B 標準",
+    "tier_c": "建議 C 挑戰",
+    "tier_title": "依目前掌握度的分層建議，只是建議、不是標籤，學生可自己往上挑戰"
   }
 }
