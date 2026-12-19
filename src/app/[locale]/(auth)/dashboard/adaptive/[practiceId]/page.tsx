@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 
 import { calcAdaptiveScore } from '@/libs/adaptive/adaptiveScore';
+import { suggestTier, summarizeClassDiagnosis } from '@/libs/adaptive/classDiagnosis';
 import {
   filterActiveStudentKeys,
   lastMonthRangeInTaipei,
@@ -99,6 +100,7 @@ export default async function AdaptiveBoardPage({
   }
 
   const t = await getTranslations('AdaptiveVerification');
+  const td = await getTranslations('AdaptiveDeepening');
   const service = await getAdaptiveService(practice.id, practice.subjectId);
 
   // 全班診斷：引擎的 mastered / learning / locked 判定逐生計算
@@ -173,6 +175,13 @@ export default async function AdaptiveBoardPage({
     ...s,
     ...calcAdaptiveScore(s.diagnosis, { aiKicked: s.aiKicked }),
   }));
+
+  // 本週診斷摘要（AI 教學深化第 3 件）：四個訊號＋一句 if-then 教學建議
+  const diagnosisSummary = summarizeClassDiagnosis(students.map(s => ({
+    diagnosis: s.diagnosis,
+    aiFlagged: s.aiSuspicion !== null,
+    leaveCount: s.leaveCount,
+  })));
 
   // 依網址 ?sort= 排序（無分數者視為最低分排在後面）；未指定則維持加入順序
   const sort = searchParams.sort === 'score_asc' || searchParams.sort === 'score_desc'
@@ -258,6 +267,43 @@ export default async function AdaptiveBoardPage({
 
       {/* 驗證模式開關：開啟後學生端記錄離開頁面次數，標記在下方學生姓名旁 */}
       <PreventLeaveToggle practiceId={practice.id} initialPreventLeave={practice.preventLeave} />
+
+      {/* 本週診斷摘要：掌握率／完成率／被標記人數＋教學建議（標記只是抽問訊號，不判定作弊） */}
+      {students.length > 0 && (
+        <div className="mb-4 rounded-lg border bg-muted/30 p-4">
+          <h2 className="mb-2 font-semibold">{td('title')}</h2>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            <span>{td('started', { started: diagnosisSummary.startedCount, total: diagnosisSummary.totalStudents })}</span>
+            <span>{td('mastered_all', { count: diagnosisSummary.masteredAllCount })}</span>
+            <span>
+              {diagnosisSummary.weakest
+                ? td('weakest', {
+                  name: diagnosisSummary.weakest.name,
+                  pct: Math.round((diagnosisSummary.weakest.avgMastery ?? 0) * 100),
+                })
+                : td('not_started')}
+            </span>
+            <span>
+              {td('flagged', {
+                count: diagnosisSummary.flaggedCount,
+                ai: diagnosisSummary.aiFlaggedCount,
+                leave: diagnosisSummary.leaveFlaggedCount,
+              })}
+            </span>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {diagnosisSummary.knowledge.map(k => (
+              <span key={k.knowledgeId} className="rounded-full border px-2.5 py-0.5 text-xs tabular-nums">
+                {k.name}
+                {' '}
+                {k.avgMastery === null ? '—' : `${Math.round(k.avgMastery * 100)}%`}
+              </span>
+            ))}
+          </div>
+          <p className="mt-2 text-sm font-medium">{td(`advice_${diagnosisSummary.advice}`)}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{td('flagged_note')}</p>
+        </div>
+      )}
 
       {/* 日期區間篩選（簡易版）：依 updated_at 篩「這段期間有活動的學生」，分數仍是累計精熟度 */}
       <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-3">
@@ -386,6 +432,12 @@ export default async function AdaptiveBoardPage({
                                 🤖 疑似 AI 代答
                               </span>
                             )}
+                            <span
+                              className="ml-2 inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700"
+                              title={td('tier_title')}
+                            >
+                              {td(`tier_${suggestTier(s.diagnosis).toLowerCase()}`)}
+                            </span>
                             {s.leaveCount > 0 && (
                               <span
                                 className="ml-2 inline-flex items-center rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium tabular-nums text-red-700"

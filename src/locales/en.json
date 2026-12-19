@@ -435,5 +435,22 @@
     "student_notice": "This practice is in verification mode: switching tabs or leaving the page will be recorded and your teacher will see the leave count.",
     "student_warning": "⚠️ Leaving the practice page was detected. Please stay focused (left {count} times)",
     "student_danger": "🚨 Repeatedly leaving the page has been recorded and your teacher will see it (left {count} times)"
+  },
+  "AdaptiveDeepening": {
+      "title": "🧭 Weekly diagnosis",
+      "started": "Started {started}/{total}",
+      "mastered_all": "Mastered all {count}",
+      "weakest": "Weakest topic: {name} (avg mastery {pct}%)",
+      "not_started": "No one has started",
+      "flagged": "Flagged {count} (AI flags {ai}, leave anomalies {leave})",
+      "flagged_note": "Flags are only a prompt to check in, not a cheating verdict: fast answers may mean they really know it, and leaving may mean checking a word or the handout. Add them to your spot-check list and ask about process, not answers.",
+      "advice_reteach": "Suggestion: weakest topic avg mastery is below 50%. Reteach the whole class for 10 minutes with a different example instead of drilling more questions.",
+      "advice_peer_teaching": "Suggestion: weakest topic avg mastery is 50–80%. Use peer teaching (mastered students teach the rest) while you circulate and spot-check.",
+      "advice_challenge": "Suggestion: every topic avg mastery is above 80%. Move to fill-in / variant challenges and save time for individual help.",
+      "advice_no_data": "Suggestion: no answer data yet. First check whether students have joined and started.",
+      "tier_a": "Suggested A scaffold",
+      "tier_b": "Suggested B standard",
+      "tier_c": "Suggested C challenge",
+      "tier_title": "Tier suggestion from current mastery. A suggestion, not a label; students may challenge upward"
   }
 }

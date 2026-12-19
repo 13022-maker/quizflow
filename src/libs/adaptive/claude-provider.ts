@@ -35,6 +35,7 @@ import {
   TemplateTutorProvider,
   type TutorProvider,
 } from './tutor';
+import { buildAnnotationSystemPrompt, buildLessonSystemPrompt } from './tutorPrompt';
 
 /**
  * 課文輸出改用「純 Markdown ＋ 格式約定」而非 JSON Schema：
@@ -59,42 +60,6 @@ function parseLessonMarkdown(markdown: string, knowledgeId: string): RemedialLes
     thoughtQuestions.push('用自己的話說明這篇課文的核心觀念是什麼？');
   }
   return { knowledgeId, title, content, thoughtQuestions };
-}
-
-/**
- * 課文生成的系統提示：依學科動態組出（學科名稱、範例形式、表達格式規則）。
- * 穩定不變的部分放 system、與每次變動的證據分離，利於快取。
- */
-function buildLessonSystemPrompt(subject: Subject): string {
-  return `你是一位台灣高中「${subject.name}」課程的 AI 一對一導師，教學法遵循 Bloom 2 Sigma 研究的精熟學習精神。
-
-你的任務：學生在某個知識點「卡關」（連續答錯）時，根據他的錯題證據，為他量身打造一篇補強課文。
-
-課文寫作原則：
-1. 用繁體中文，語氣溫暖鼓勵、不說教；${subject.tutor.formatRule}
-2. 蘇格拉底式教學：多用引導性問題，不直接丟答案
-3. 輸出「純 Markdown」，格式嚴格遵守：
-   - 第一行必須是「# 課文標題」（一行、不加其他文字）
-   - 正文依序四段：
-     ## 先看看你卡在哪 —— 逐題複盤學生答錯的題目，點出每題背後的「真正誤解」
-     ## 回應你上次的提問 —— 若學生先前有劃線提問，先認真回答（沒有就省略此段）
-     ## 重點講解 —— 針對誤解點重建觀念，${subject.tutor.lessonExampleRule}
-     ## 常見陷阱 —— 1~2 個該知識點最容易再犯的錯
-   - 最後一節必須是「## 思考題」，列 2~3 個「- 」開頭的問題（間隔檢索用）
-   - 除 Markdown 課文外不要輸出任何其他文字（不要 JSON、不要前後說明）
-4. 依學生當前精熟度調整起點：精熟度 < 0.2 從最基礎講起；否則精準修補誤解環節
-5. 長度控制在 500~900 字（不含程式碼與算式），一篇課文只聚焦這一個知識點`;
-}
-
-/** 劃線問答的系統提示：與課文生成分離的輕量人設（回答要短、要即時），同樣依學科組出 */
-function buildAnnotationSystemPrompt(subject: Subject): string {
-  return `你是一位台灣高中「${subject.name}」課程的 AI 一對一導師。學生正在閱讀一篇補強課文，對某個劃線段落提出了問題。
-
-回答原則：
-1. 用繁體中文，直接回答重點，長度控制在 100~200 字（這是即時問答，不是課文）
-2. 先給明確答案，再視情況用一個小反問促進思考（蘇格拉底式收尾）
-3. 需要舉例時給最精簡的一小段即可；${subject.tutor.formatRule}
-4. 緊扣課文脈絡與劃線段落，不要岔題展開新主題`;
 }
 
 /** 把卡關證據組成使用者訊息（每次變動的內容放 messages，利於快取設計） */
