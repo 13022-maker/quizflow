@@ -158,3 +158,69 @@ export function suggestTier(diagnosis: DiagnosisEntry[]): SuggestedTier {
   const struggling = diagnosis.some(d => d.status !== 'locked' && d.mastery < 0.5);
   return struggling ? 'A' : 'B';
 }
+
+/**
+ * 抽問名單一鍵產生（第 3 件的收尾）：把診斷卡的「被標記 N 人」變成
+ * 老師巡視時直接照著問的名單，不用自己掃全班表格找徽章。
+ * 入選理由：AI 標記、leaveCount 異常（3+ 次）、或已開始但有知識點
+ * 掌握率 < 50%（卡關，需要老師過去看一眼）。理由只是抽問訊號，
+ * 不判定作弊；每人附最弱知識點當提問焦點，問過程不問答案。
+ */
+export type SpotCheckReason = 'ai_flag' | 'leave_flag' | 'struggling';
+
+export type SpotCheckCandidate = StudentDiagnosisInput & {
+  studentKey: string;
+  displayName: string;
+};
+
+export type SpotCheckItem = {
+  studentKey: string;
+  displayName: string;
+  reasons: SpotCheckReason[];
+  /** 已開始知識點中掌握率最低者（提問焦點）；尚未開始任何知識點時為 null */
+  weakestKnowledgeName: string | null;
+  weakestMastery: number | null;
+  tier: SuggestedTier;
+};
+
+export function buildSpotCheckList(
+  students: SpotCheckCandidate[],
+  limit = 8,
+): SpotCheckItem[] {
+  const items: (SpotCheckItem & { priority: number })[] = [];
+  for (const s of students) {
+    const ai = s.aiFlagged === true;
+    const leave = isLeaveFlagged(s.leaveCount);
+    const started = s.diagnosis.filter(d => d.status !== 'locked');
+    const weakest = started.length > 0
+      ? [...started].sort((a, b) => a.mastery - b.mastery)[0] ?? null
+      : null;
+    const struggling = weakest !== null && weakest.mastery < 0.5;
+    if (!ai && !leave && !struggling) {
+      continue;
+    }
+    const reasons: SpotCheckReason[] = [
+      ...(ai ? ['ai_flag' as const] : []),
+      ...(leave ? ['leave_flag' as const] : []),
+      ...(struggling ? ['struggling' as const] : []),
+    ];
+    // 優先序：雙標記先問，其次 AI 標記、離開異常，最後純卡關
+    const priority = ai && leave ? 0 : ai ? 1 : leave ? 2 : 3;
+    items.push({
+      studentKey: s.studentKey,
+      displayName: s.displayName,
+      reasons,
+      weakestKnowledgeName: weakest?.name ?? null,
+      weakestMastery: weakest?.mastery ?? null,
+      tier: suggestTier(s.diagnosis),
+      priority,
+    });
+  }
+  return items
+    .sort((a, b) =>
+      a.priority - b.priority
+      || (a.weakestMastery ?? 1) - (b.weakestMastery ?? 1)
+      || a.displayName.localeCompare(b.displayName))
+    .slice(0, Math.max(0, limit))
+    .map(({ priority: _priority, ...item }) => item);
+}

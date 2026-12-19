@@ -451,6 +451,13 @@
     "tier_a": "建議 A 鷹架",
     "tier_b": "建議 B 標準",
     "tier_c": "建議 C 挑戰",
-    "tier_title": "依目前掌握度的分層建議，只是建議、不是標籤，學生可自己往上挑戰"
+    "tier_title": "依目前掌握度的分層建議，只是建議、不是標籤，學生可自己往上挑戰",
+    "spot_check_title": "🎯 抽問名單（{count} 人，照順序問過程不問答案）",
+    "spot_reason_ai_flag": "AI 標記",
+    "spot_reason_leave_flag": "離開異常",
+    "spot_reason_struggling": "卡關",
+    "spot_focus": "先問：{name}（掌握率 {pct}%）",
+    "spot_copy": "📋 複製抽問名單",
+    "spot_copied": "✓ 已複製"
   }
 }

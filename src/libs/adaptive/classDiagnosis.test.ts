@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildSpotCheckList,
   type DiagnosisEntry,
   isLeaveFlagged,
+  type SpotCheckCandidate,
   type StudentDiagnosisInput,
   suggestTier,
   summarizeClassDiagnosis,
@@ -132,5 +134,73 @@ describe('suggestTier', () => {
   it('尚未開始（全 locked）→ B 標準起步，不先貼 A 標籤', () => {
     expect(suggestTier([entry('k1', 'locked', 0.1), entry('k2', 'locked', 0.1)])).toBe('B');
     expect(suggestTier([])).toBe('B');
+  });
+});
+
+describe('buildSpotCheckList', () => {
+  function candidate(
+    name: string,
+    diagnosis: DiagnosisEntry[],
+    extra: Partial<StudentDiagnosisInput> = {},
+  ): SpotCheckCandidate {
+    return { studentKey: name, displayName: name, diagnosis, ...extra };
+  }
+
+  it('無標記、無卡關 → 空名單', () => {
+    expect(buildSpotCheckList([
+      candidate('a', [entry('k1', 'mastered', 0.9)]),
+      candidate('b', [entry('k1', 'locked', 0.1)]),
+    ])).toEqual([]);
+    expect(buildSpotCheckList([])).toEqual([]);
+  });
+
+  it('優先序：雙標記 → AI 標記 → 離開異常 → 純卡關', () => {
+    const list = buildSpotCheckList([
+      candidate('struggling', [entry('k1', 'learning', 0.3)]),
+      candidate('leave', [entry('k1', 'learning', 0.6)], { leaveCount: 4 }),
+      candidate('ai', [entry('k1', 'learning', 0.6)], { aiFlagged: true }),
+      candidate('both', [entry('k1', 'learning', 0.6)], { aiFlagged: true, leaveCount: 3 }),
+      candidate('fine', [entry('k1', 'mastered', 0.95)]),
+    ]);
+
+    expect(list.map(i => i.displayName)).toEqual(['both', 'ai', 'leave', 'struggling']);
+    expect(list[0]?.reasons).toEqual(['ai_flag', 'leave_flag']);
+    expect(list[3]?.reasons).toEqual(['struggling']);
+  });
+
+  it('leaveCount 1–2 次只是警告，不入選；卡關邊界剛好 50% 不入選', () => {
+    expect(buildSpotCheckList([
+      candidate('a', [entry('k1', 'learning', 0.6)], { leaveCount: 2 }),
+      candidate('b', [entry('k1', 'learning', 0.5)]),
+    ])).toEqual([]);
+  });
+
+  it('同優先序依最弱知識點掌握率由低到高，附提問焦點與分層', () => {
+    const list = buildSpotCheckList([
+      candidate('b', [entry('k1', 'learning', 0.45), entry('k2', 'mastered', 0.9)]),
+      candidate('a', [entry('k1', 'learning', 0.8), entry('k2', 'learning', 0.2)]),
+    ]);
+
+    expect(list.map(i => i.displayName)).toEqual(['a', 'b']);
+    expect(list[0]?.weakestKnowledgeName).toBe('k2');
+    expect(list[0]?.weakestMastery).toBe(0.2);
+    expect(list[0]?.tier).toBe('A');
+  });
+
+  it('locked 的初始值不當卡關、也不當提問焦點', () => {
+    const list = buildSpotCheckList([
+      candidate('a', [entry('k1', 'mastered', 0.9), entry('k2', 'locked', 0.1)], { aiFlagged: true }),
+    ]);
+
+    expect(list[0]?.reasons).toEqual(['ai_flag']);
+    expect(list[0]?.weakestKnowledgeName).toBe('k1');
+  });
+
+  it('名單上限預設 8 人，可調整', () => {
+    const many = Array.from({ length: 12 }, (_, i) =>
+      candidate(`s${i}`, [entry('k1', 'learning', 0.3)]));
+
+    expect(buildSpotCheckList(many)).toHaveLength(8);
+    expect(buildSpotCheckList(many, 3)).toHaveLength(3);
   });
 });

@@ -451,6 +451,13 @@
     "tier_a": "提案 A 足場",
     "tier_b": "提案 B 標準",
     "tier_c": "提案 C 挑戦",
-    "tier_title": "現在の習熟度による階層の提案です。ラベルではなく提案であり、生徒は上位に挑戦できます"
+    "tier_title": "現在の習熟度による階層の提案です。ラベルではなく提案であり、生徒は上位に挑戦できます",
+    "spot_check_title": "🎯 確認リスト（{count} 人、順番に答えではなく過程を聞く）",
+    "spot_reason_ai_flag": "AI フラグ",
+    "spot_reason_leave_flag": "離脱異常",
+    "spot_reason_struggling": "つまずき",
+    "spot_focus": "まず聞く：{name}（習熟率 {pct}%）",
+    "spot_copy": "📋 確認リストをコピー",
+    "spot_copied": "✓ コピーしました"
   }
 }

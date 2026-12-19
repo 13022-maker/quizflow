@@ -5,7 +5,7 @@ import { notFound } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 
 import { calcAdaptiveScore } from '@/libs/adaptive/adaptiveScore';
-import { suggestTier, summarizeClassDiagnosis } from '@/libs/adaptive/classDiagnosis';
+import { buildSpotCheckList, suggestTier, summarizeClassDiagnosis } from '@/libs/adaptive/classDiagnosis';
 import {
   filterActiveStudentKeys,
   lastMonthRangeInTaipei,
@@ -24,6 +24,7 @@ import { AutoRefresh } from '../AutoRefresh';
 import { CopyLinkButton } from '../CopyLinkButton';
 import { ShareClassroomButton } from '../ShareClassroomButton';
 import { AdaptiveExportButtons } from './AdaptiveExportButtons';
+import { CopySpotCheckButton } from './CopySpotCheckButton';
 import { DeletePracticeButton } from './DeleteButton';
 import { GenerateWeakpointFlashcardsButton } from './GenerateWeakpointFlashcardsButton';
 import { PreventLeaveToggle } from './PreventLeaveToggle';
@@ -183,6 +184,22 @@ export default async function AdaptiveBoardPage({
     leaveCount: s.leaveCount,
   })));
 
+  // 抽問名單：被標記／卡關者依優先序排好，附提問焦點，老師巡視照著問
+  const spotCheckList = buildSpotCheckList(students.map(s => ({
+    studentKey: s.studentKey,
+    displayName: s.displayName,
+    diagnosis: s.diagnosis,
+    aiFlagged: s.aiSuspicion !== null,
+    leaveCount: s.leaveCount,
+  })));
+  const spotCheckText = spotCheckList.map((item, i) => {
+    const reasons = item.reasons.map(r => td(`spot_reason_${r}`)).join('、');
+    const focus = item.weakestKnowledgeName !== null && item.weakestMastery !== null
+      ? `｜${td('spot_focus', { name: item.weakestKnowledgeName, pct: Math.round(item.weakestMastery * 100) })}`
+      : '';
+    return `${i + 1}. ${item.displayName}（${item.studentKey}）｜${reasons}${focus}`;
+  }).join('\n');
+
   // 依網址 ?sort= 排序（無分數者視為最低分排在後面）；未指定則維持加入順序
   const sort = searchParams.sort === 'score_asc' || searchParams.sort === 'score_desc'
     ? searchParams.sort
@@ -302,6 +319,45 @@ export default async function AdaptiveBoardPage({
           </div>
           <p className="mt-2 text-sm font-medium">{td(`advice_${diagnosisSummary.advice}`)}</p>
           <p className="mt-1 text-xs text-muted-foreground">{td('flagged_note')}</p>
+          {spotCheckList.length > 0 && (
+            <div className="mt-3 border-t pt-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold">{td('spot_check_title', { count: spotCheckList.length })}</h3>
+                <CopySpotCheckButton
+                  text={spotCheckText}
+                  label={td('spot_copy')}
+                  copiedLabel={td('spot_copied')}
+                />
+              </div>
+              <ol className="space-y-1 text-sm">
+                {spotCheckList.map((item, i) => (
+                  <li key={item.studentKey} className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="tabular-nums text-muted-foreground">
+                      {i + 1}
+                      .
+                    </span>
+                    <span className="font-medium">{item.displayName}</span>
+                    <span className="text-xs text-muted-foreground">
+                      （
+                      {item.studentKey}
+                      ）
+                    </span>
+                    <span className="text-xs">
+                      {item.reasons.map(r => td(`spot_reason_${r}`)).join('、')}
+                    </span>
+                    {item.weakestKnowledgeName !== null && item.weakestMastery !== null && (
+                      <span className="text-xs text-muted-foreground">
+                        {td('spot_focus', {
+                          name: item.weakestKnowledgeName,
+                          pct: Math.round(item.weakestMastery * 100),
+                        })}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
         </div>
       )}
 

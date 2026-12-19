@@ -451,6 +451,13 @@
     "tier_a": "Suggested A scaffold",
     "tier_b": "Suggested B standard",
     "tier_c": "Suggested C challenge",
-    "tier_title": "Tier suggestion from current mastery. A suggestion, not a label; students may challenge upward"
+    "tier_title": "Tier suggestion from current mastery. A suggestion, not a label; students may challenge upward",
+    "spot_check_title": "🎯 Spot-check list ({count} students, ask about process, not answers)",
+    "spot_reason_ai_flag": "AI flag",
+    "spot_reason_leave_flag": "Leave anomaly",
+    "spot_reason_struggling": "Struggling",
+    "spot_focus": "Ask first: {name} (mastery {pct}%)",
+    "spot_copy": "📋 Copy spot-check list",
+    "spot_copied": "✓ Copied"
   }
 }
