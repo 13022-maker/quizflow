@@ -86,9 +86,10 @@ export async function POST(request: Request) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${openaiKey}` },
         body: JSON.stringify({
-          model: 'gpt-4o-mini',
+          model: 'gpt-6-luna',
+          reasoning_effort: 'none',
           messages: [{ role: 'user', content: prompt }],
-          max_tokens: 2048,
+          max_completion_tokens: 2048,
           response_format: { type: 'json_object' },
         }),
       });

@@ -5,7 +5,7 @@
  *       免費 / 未登入 / 無 auth context（學生端、CLI）→ 直接 Gemini，**永遠不會用到 Claude**
  *       （成本閘門見 canUseClaude；2026-11 前曾在 Gemini 失敗時補打 Claude，已移除）；
  *       Gemini 本身失敗（含 Gemini 帳號 key pool 都試過）會先補打 Grok；
- *       Claude／Gemini／Grok 全部（含各自備用帳號）都失敗，最後補打 OpenAI（gpt-4o-mini）。
+ *       Claude／Gemini／Grok 全部（含各自備用帳號）都失敗，最後補打 OpenAI（gpt-6-luna，reasoning_effort: 'none'）。
  * 每個 provider 內部還有一層帳號 key pool（見 getApiKeyPool）：主帳號額度用完
  * （單一帳號的限流/超額），會換下一組備用帳號的 key 重試，不會直接判定整個
  * provider 都不能用。備用帳號 key 放在 ANTHROPIC_API_KEY_BACKUP／
@@ -224,6 +224,9 @@ async function callOpenAICompatible(
   apiKey: string,
   baseUrl: string,
   model: string,
+  // OpenAI 新模型（gpt-6-luna）用 max_completion_tokens 且需關閉 reasoning
+  // 維持原本非推理備援的行為；Grok 維持 max_tokens。
+  isOpenAI = false,
 ): Promise<string> {
   const messages = opts.system
     ? [{ role: 'system', content: opts.system }, { role: 'user', content: opts.prompt }]
@@ -234,7 +237,9 @@ async function callOpenAICompatible(
     body: JSON.stringify({
       model,
       messages,
-      max_tokens: opts.maxTokens ?? 4096,
+      ...(isOpenAI
+        ? { reasoning_effort: 'none', max_completion_tokens: opts.maxTokens ?? 4096 }
+        : { max_tokens: opts.maxTokens ?? 4096 }),
       ...(opts.json ? { response_format: { type: 'json_object' } } : {}),
     }),
   });
@@ -251,7 +256,7 @@ async function callOpenAICompatible(
 }
 
 async function callOpenAI(opts: GenerateAITextOptions, apiKey: string): Promise<string> {
-  return callOpenAICompatible(opts, apiKey, 'https://api.openai.com/v1', 'gpt-4o-mini');
+  return callOpenAICompatible(opts, apiKey, 'https://api.openai.com/v1', 'gpt-6-luna', true);
 }
 
 async function callGrok(opts: GenerateAITextOptions, apiKey: string): Promise<string> {
@@ -290,7 +295,7 @@ async function callGemini(opts: GenerateAITextOptions, apiKey: string): Promise<
 /**
  * 統一文字生成入口：Claude／Gemini（Gemini 失敗會先試 Grok，見
  * generateWithClaudeAndGemini／callGeminiThenGrok）都失敗時，補打 OpenAI
- * （`gpt-4o-mini`）當最後一道防線，全部 provider 都沒設定/都失敗才 throw。
+ * （`gpt-6-luna`）當最後一道防線，全部 provider 都沒設定/都失敗才 throw。
  * OpenAI 一樣支援 OPENAI_API_KEY_BACKUP 多帳號 key pool。這一層不分 forceGemini／
  * 付費與否，是全域最後手段，避免主要 provider 剛好同時撞額度時整個生成失敗。
  */
