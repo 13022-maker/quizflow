@@ -871,6 +871,10 @@ export const adaptiveStudentStateSchema = pgTable(
     // 驗證模式（practice.preventLeave 開啟時）累計離開頁面次數：
     // 學生端逐題送出時夾帶新增次數，伺服器累加；學習模式恆為 0
     leaveCount: integer('leave_count').default(0).notNull(),
+    // 導師層狀態（見 src/libs/adaptive/tutor.ts TutorState）：各知識點的卡關回合
+    // （連錯次數、作答數、卡關標記）、待讀補強課文與劃線問答、目前派出的題目與提示層數。
+    // 舊版存在伺服器記憶體，Vercel 多台機器／冷啟動會遺失，改存這裡。
+    tutorState: jsonb('tutor_state').notNull().default({}).$type<Record<string, unknown>>(),
     updatedAt: timestamp('updated_at', { mode: 'date' })
       .defaultNow()
       .$onUpdate(() => new Date())
@@ -911,6 +915,34 @@ export const adaptiveEventSchema = pgTable(
       ),
     };
   },
+);
+
+// AI 同概念變化題：學生把某知識點的題目都做過仍未精熟時，產生「換數字／換情境」的新題，
+// 以練習為單位共用（同班同學之後也能派到），避免重派看過答案的舊題。
+export const adaptiveItemVariantSchema = pgTable(
+  'adaptive_item_variant',
+  {
+    id: serial('id').primaryKey(),
+    practiceId: integer('practice_id')
+      .notNull()
+      .references(() => adaptivePracticeSchema.id, { onDelete: 'cascade' }),
+    knowledgeId: text('knowledge_id').notNull(),
+    sourceItemId: text('source_item_id').notNull(), // 依哪一題變化而來
+    item: jsonb('item').notNull().$type<{
+      prompt: string;
+      options: string[];
+      answerIndex: number;
+      explanation?: string;
+      difficulty: number;
+    }>(),
+    createdAt: timestamp('created_at', { mode: 'date' }).defaultNow().notNull(),
+  },
+  table => ({
+    practiceKnowledgeIdx: index('adaptive_item_variant_practice_knowledge_idx').on(
+      table.practiceId,
+      table.knowledgeId,
+    ),
+  }),
 );
 
 // 老師自建學科（AI 生成）：知識圖譜＋題庫＋導師風格整包存 JSONB。

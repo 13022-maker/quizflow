@@ -33,6 +33,7 @@ export const PUBLIC_AI_LIMITS = {
   'generate-hints': { limit: 120, windowSec: 600 },
   'adaptive-annotations': { limit: 200, windowSec: 600 },
   'adaptive-next-step': { limit: 400, windowSec: 600 }, // 每一步都會打，多數不會叫 AI
+  'adaptive-hint': { limit: 300, windowSec: 600 }, // 適性學習看提示：只有第 1 層可能叫 AI
 } as const satisfies Record<string, { limit: number; windowSec: number }>;
 
 export type PublicAiBucket = keyof typeof PUBLIC_AI_LIMITS;

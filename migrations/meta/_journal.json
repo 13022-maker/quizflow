@@ -421,6 +421,13 @@
       "when": 1797605161572,
       "tag": "20261218_verification_prevent_leave",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798150110220,
+      "tag": "20261225_adaptive_tutor_state_variants",
+      "breakpoints": true
     }
   ]
 }

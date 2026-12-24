@@ -16,6 +16,7 @@ import {
 } from '@/libs/adaptive/dateRangeFilter';
 import type { KnowledgeDiagnosis } from '@/libs/adaptive/engine';
 import { getAdaptiveService } from '@/libs/adaptive/service';
+import { collectStuck } from '@/libs/adaptive/tutor';
 import { describeAiSuspicion } from '@/libs/aiSuspicion';
 import { db } from '@/libs/DB';
 import { adaptiveEventSchema, adaptivePracticeSchema, adaptiveStudentStateSchema } from '@/models/Schema';
@@ -28,6 +29,7 @@ import { CopySpotCheckButton } from './CopySpotCheckButton';
 import { DeletePracticeButton } from './DeleteButton';
 import { GenerateWeakpointFlashcardsButton } from './GenerateWeakpointFlashcardsButton';
 import { PreventLeaveToggle } from './PreventLeaveToggle';
+import { ReleaseStuckButton } from './ReleaseStuckButton';
 import { StartLiveModeButton } from './StartLiveModeButton';
 
 export const dynamic = 'force-dynamic';
@@ -39,7 +41,15 @@ const EVENT_META: Record<string, { icon: string; label: string }> = {
   lesson_completed: { icon: '✅', label: '讀完課文' },
   knowledge_mastered: { icon: '🏆', label: '達成精熟' },
   course_completed: { icon: '🎓', label: '完成課程' },
+  student_stuck: { icon: '🚧', label: '卡關，需要老師協助' },
+  stuck_released: { icon: '🤝', label: '老師解除卡關' },
 };
+
+/** 卡關原因 → 給老師看的說明 */
+const STUCK_REASON_LABEL = {
+  no_progress: '作答多題仍未精熟（課文也讀過了）',
+  pool_exhausted: '題目都做過了仍未精熟，也產生不出新的變化題',
+} as const;
 
 const STATUS_META = {
   mastered: { label: '✅ 已精熟' },
@@ -137,6 +147,12 @@ export default async function AdaptiveBoardPage({
       })),
     );
 
+  // 卡關名單：導師層停止派題、等老師協助的學生（存在 tutor_state）
+  const tutorStates = await service.tutorStore.listAll();
+  const stuckList = [...tutorStates.entries()].flatMap(([studentKey, ts]) =>
+    collectStuck(ts).map(s => ({ ...s, studentKey, displayName: names.get(studentKey) ?? studentKey })));
+  const stuckKeys = new Set(stuckList.map(s => s.studentKey));
+
   // 學習日誌時間軸（最新在前）
   const events = await db
     .select()
@@ -160,7 +176,7 @@ export default async function AdaptiveBoardPage({
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3)
     .map(([itemId, wrongCount]) => {
-      const item = service.subject.itemBank.items.find(it => it.id === itemId);
+      const item = service.engine.findItem(itemId); // 含 AI 變化題
       if (!item) {
         return null;
       }
@@ -284,6 +300,42 @@ export default async function AdaptiveBoardPage({
 
       {/* 驗證模式開關：開啟後學生端記錄離開頁面次數，標記在下方學生姓名旁 */}
       <PreventLeaveToggle practiceId={practice.id} initialPreventLeave={practice.preventLeave} />
+
+      {/* 需要老師協助：卡關的學生已停止派題，老師協助後按解除讓他繼續 */}
+      {stuckList.length > 0 && (
+        <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-4">
+          <h2 className="mb-1 font-semibold text-amber-900">
+            🚧 需要老師協助（
+            {stuckList.length}
+            ）
+          </h2>
+          <p className="mb-3 text-xs text-amber-800">
+            這些學生在某個知識點練了很多題仍未精熟，系統已停止派題，避免一直重複。協助後按「我已協助」，題目會重新開放。
+          </p>
+          <ul className="space-y-2 text-sm">
+            {stuckList.map(s => (
+              <li key={`${s.studentKey}:${s.knowledgeId}`} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="font-medium">{s.displayName}</span>
+                <span className="text-xs text-muted-foreground">
+                  （
+                  {s.studentKey}
+                  ）
+                </span>
+                <span className="rounded bg-background px-1.5 py-0.5 text-xs">
+                  {knowledgeNames.get(s.knowledgeId) ?? s.knowledgeId}
+                </span>
+                <span className="text-xs text-amber-900">{STUCK_REASON_LABEL[s.reason]}</span>
+                {s.recentResults.length > 0 && (
+                  <span className="font-mono text-xs tracking-wider text-muted-foreground" title="最近幾題的對錯（○ 對、× 錯）">
+                    {s.recentResults.map(r => (r ? '○' : '×')).join('')}
+                  </span>
+                )}
+                <ReleaseStuckButton practiceId={practice.id} studentKey={s.studentKey} knowledgeId={s.knowledgeId} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* 本週診斷摘要：掌握率／完成率／被標記人數＋教學建議（標記只是抽問訊號，不判定作弊） */}
       {students.length > 0 && (
@@ -480,6 +532,14 @@ export default async function AdaptiveBoardPage({
                               {s.studentKey}
                               ）
                             </span>
+                            {stuckKeys.has(s.studentKey) && (
+                              <span
+                                className="ml-2 inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900"
+                                title="卡關中，系統已停止派題，見上方「需要老師協助」"
+                              >
+                                🚧 卡關
+                              </span>
+                            )}
                             {s.aiSuspicion && (
                               <span
                                 className="ml-2 inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800"

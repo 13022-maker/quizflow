@@ -6,6 +6,7 @@
  * 作答循環：GET next-step（ndjson 串流）→ 依 type 切換畫面 → 回報結果 → 再取 next-step
  *   - item      → 選項題（伺服器判對錯 → 標色＋解析 → 下一題）
  *   - lesson    → 補強課文（串流邊生成邊渲染）＋劃線提問＋「我讀完了」
+ *   - stuck     → 卡關畫面（系統已停止派題並通知老師，老師解除後可繼續）
  *   - completed → 完課畫面
  * 側欄顯示各知識點精熟度，每次狀態變更後刷新。
  */
@@ -16,7 +17,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AiHoneypotField, AiKickedNotice } from '@/components/AiHoneypotField';
 import type { KnowledgeDiagnosis } from '@/libs/adaptive/engine';
 import { leaveWarningLevel, pendingLeaveDelta, shouldTrackLeave } from '@/libs/adaptive/leaveCount';
-import type { NextStep } from '@/libs/adaptive/tutor';
+import type { HintResult, NextStep } from '@/libs/adaptive/tutor';
 
 /** 簡易 HTML escape：image renderer 的 fallback 文字可能含 AI 生成的特殊字元 */
 function escapeHtml(text: string): string {
@@ -199,6 +200,8 @@ export function AdaptiveLearnClient({
 
   // 作答狀態：提示次數與題目顯示時間（計算 responseTimeSec）
   const [hintsUsed, setHintsUsed] = useState(0);
+  const [hint, setHint] = useState<HintResult | null>(null); // 目前這題已看到的提示（伺服器回傳）
+  const [hintLoading, setHintLoading] = useState(false);
   const itemShownAt = useRef<number>(Date.now());
   // 防 AI 代答陷阱欄位（見 src/libs/aiSuspicion.ts）；整個作答過程共用一個
   const [honeypot, setHoneypot] = useState('');
@@ -321,6 +324,7 @@ export function AdaptiveLearnClient({
           setStep(msg.step);
           // 重置每題／每篇課文的狀態
           setHintsUsed(0);
+          setHint(null);
           setFeedback(null);
           itemShownAt.current = Date.now();
           if (msg.step.type === 'lesson') {
@@ -444,6 +448,33 @@ export function AdaptiveLearnClient({
       setError((e as Error).message);
     } finally {
       setGrading(false);
+    }
+  }
+
+  /** 看提示：往下開一層（第 1 層觀念提示，之後每層刪去一個錯誤選項） */
+  async function requestHint() {
+    if (!identity || step?.type !== 'item' || hintLoading || feedback) {
+      return;
+    }
+    setHintLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/adaptive/${code}/hint`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ studentKey: identity.studentKey, itemId: step.dispatch.item.id }),
+      });
+      if (!res.ok) {
+        const data = (await res.json()) as { error?: string };
+        throw new Error(data.error ?? `HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as HintResult;
+      setHint(data);
+      setHintsUsed(data.level);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setHintLoading(false);
     }
   }
 
@@ -701,6 +732,9 @@ export function AdaptiveLearnClient({
                 {step.dispatch.isRemediation && (
                   <span className="rounded bg-muted px-2 py-0.5 text-xs">🔁 補強</span>
                 )}
+                {step.dispatch.item.variantOf && (
+                  <span className="rounded bg-muted px-2 py-0.5 text-xs">✨ 變化題</span>
+                )}
               </div>
               <div
                 className={`my-3.5 ${PROMPT_BODY_CLASS}`}
@@ -715,8 +749,11 @@ export function AdaptiveLearnClient({
               {/* 選項（單選）：點選即送出，伺服器判對錯後鎖定並標色 */}
               <div className="my-3.5 flex flex-col gap-2">
                 {step.dispatch.item.options.map((opt, i) => {
+                  const eliminated = !feedback && (hint?.eliminatedIndices.includes(i) ?? false);
                   let cls = 'w-full rounded-lg border px-4 py-2.5 text-left text-sm leading-relaxed';
-                  if (feedback) {
+                  if (eliminated) {
+                    cls += ' cursor-not-allowed text-muted-foreground line-through opacity-50';
+                  } else if (feedback) {
                     if (i === feedback.answerIndex) {
                       cls += ' border-green-500 bg-green-50';
                     } else if (i === feedback.selectedIndex) {
@@ -730,7 +767,8 @@ export function AdaptiveLearnClient({
                       key={opt}
                       type="button"
                       className={cls}
-                      disabled={grading || feedback !== null}
+                      disabled={grading || feedback !== null || eliminated}
+                      title={eliminated ? '提示已刪去這個選項' : undefined}
                       onClick={() => void submitAnswer(i)}
                     >
                       <span className="mr-2.5 font-bold text-primary">
@@ -742,24 +780,53 @@ export function AdaptiveLearnClient({
                 })}
               </div>
 
+              {/* 提示內容：第 1 層觀念提示，第 2 層起刪去錯誤選項（上方選項會劃掉） */}
+              {!feedback && hint && (
+                <div className="mb-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm leading-6">
+                  <strong>
+                    💡 提示
+                    {' '}
+                    {hint.level}
+                    /
+                    {hint.maxLevel}
+                  </strong>
+                  <p className="mt-1">{hint.text}</p>
+                  {hint.eliminatedIndices.length > 0 && (
+                    <p className="mt-1 text-xs text-amber-900">
+                      已刪去錯誤選項：
+                      {hint.eliminatedIndices.map(i => String.fromCharCode(65 + i)).sort().join('、')}
+                    </p>
+                  )}
+                </div>
+              )}
+
               {/* 作答前才能看提示（用了會降低本題的精熟度收益） */}
               {!feedback && (
                 <button
                   type="button"
-                  onClick={() => setHintsUsed(n => n + 1)}
-                  disabled={grading}
-                  className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
+                  onClick={() => void requestHint()}
+                  disabled={grading || hintLoading || (hint !== null && hint.level >= hint.maxLevel)}
+                  className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50"
                 >
-                  💡 看提示（已用
-                  {' '}
-                  {hintsUsed}
-                  {' '}
-                  次）
+                  {hintLoading
+                    ? '💡 準備提示中…'
+                    : hint === null
+                      ? '💡 看提示'
+                      : hint.level >= hint.maxLevel
+                        ? '💡 提示已全部打開'
+                        : hint.level === 1
+                          ? '💡 再給一點提示（刪去一個錯誤選項）'
+                          : '💡 再刪去一個錯誤選項'}
                 </button>
               )}
               {!feedback && hintsUsed > 0 && (
                 <p className="mt-2 text-xs text-muted-foreground">
                   （使用提示會降低本題的精熟度收益）
+                </p>
+              )}
+              {!feedback && step.dispatch.isReview && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  🔁 複習題：這題你看過答案，答對不會提高精熟度。
                 </p>
               )}
 
@@ -929,6 +996,25 @@ export function AdaptiveLearnClient({
                 className="mt-4 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
               >
                 ✅ 我讀完了
+              </button>
+            </div>
+          )}
+
+          {/* 卡關畫面：系統已停止派題並通知老師；老師解除後按「重新檢查」繼續 */}
+          {!loading && !streamingText && step?.type === 'stuck' && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 p-6 text-center">
+              <h2 className="text-lg font-bold">🙋 先停一下，老師會來幫你</h2>
+              <p className="mt-2 text-sm leading-6">
+                {step.reason === 'no_progress'
+                  ? `你在「${step.knowledgeName}」已經練了很多題，還沒有穩定答對。系統已經通知老師，請舉手或等老師過來一起看看卡在哪裡。`
+                  : `「${step.knowledgeName}」的題目你都做過了，但還沒有達到精熟。系統已經通知老師，請舉手或等老師過來協助。`}
+              </p>
+              <button
+                type="button"
+                onClick={() => identity && void fetchNextStep(identity.studentKey)}
+                className="mt-4 rounded-lg border bg-background px-4 py-2 text-sm font-medium hover:bg-muted"
+              >
+                老師協助完了，重新檢查
               </button>
             </div>
           )}

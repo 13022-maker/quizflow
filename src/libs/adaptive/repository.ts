@@ -4,12 +4,14 @@
  * studentId（引擎概念）＝ studentKey（學號／座號，免登入、同一練習內唯一）。
  * displayName 由註冊 API 另行寫入（引擎的 StudentState 不含姓名，save 不碰它）。
  */
-import { and, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, sql } from 'drizzle-orm';
 
 import { db } from '@/libs/DB';
-import { adaptiveStudentStateSchema } from '@/models/Schema';
+import { adaptiveItemVariantSchema, adaptiveStudentStateSchema } from '@/models/Schema';
 
-import type { StudentState, StudentStateRepository } from './engine';
+import type { Item, StudentState, StudentStateRepository } from './engine';
+import { normalizeTutorState, type TutorState, type TutorStateStore } from './tutor';
+import type { VariantRow, VariantStore } from './variants';
 
 /** DB 資料列 → 引擎的 StudentState（JSONB 普通物件/陣列 → Map/Set） */
 function rowToState(row: typeof adaptiveStudentStateSchema.$inferSelect): StudentState {
@@ -132,5 +134,88 @@ export class DrizzleAdaptiveRepository implements StudentStateRepository {
       .from(adaptiveStudentStateSchema)
       .where(eq(adaptiveStudentStateSchema.practiceId, this.practiceId));
     return new Map(rows.map(r => [r.studentKey, r.displayName]));
+  }
+}
+
+/**
+ * 導師層狀態的資料庫實作：整包存在 adaptive_student_state.tutor_state（JSONB）。
+ * 每個請求都從資料庫讀，Vercel 多台機器之間看到的是同一份卡關計數與待讀課文。
+ */
+export class DrizzleTutorStateStore implements TutorStateStore {
+  constructor(private practiceId: number) {}
+
+  async get(studentId: string): Promise<TutorState> {
+    const rows = await db
+      .select({ tutorState: adaptiveStudentStateSchema.tutorState })
+      .from(adaptiveStudentStateSchema)
+      .where(
+        and(
+          eq(adaptiveStudentStateSchema.practiceId, this.practiceId),
+          eq(adaptiveStudentStateSchema.studentKey, studentId),
+        ),
+      );
+    return normalizeTutorState(rows[0]?.tutorState);
+  }
+
+  async save(studentId: string, state: TutorState): Promise<void> {
+    await db
+      .update(adaptiveStudentStateSchema)
+      .set({ tutorState: state as unknown as Record<string, unknown> })
+      .where(
+        and(
+          eq(adaptiveStudentStateSchema.practiceId, this.practiceId),
+          eq(adaptiveStudentStateSchema.studentKey, studentId),
+        ),
+      );
+  }
+
+  /** 全班的導師層狀態（教師儀表板顯示卡關標記用） */
+  async listAll(): Promise<Map<string, TutorState>> {
+    const rows = await db
+      .select({
+        studentKey: adaptiveStudentStateSchema.studentKey,
+        tutorState: adaptiveStudentStateSchema.tutorState,
+      })
+      .from(adaptiveStudentStateSchema)
+      .where(eq(adaptiveStudentStateSchema.practiceId, this.practiceId));
+    return new Map(rows.map(r => [r.studentKey, normalizeTutorState(r.tutorState)]));
+  }
+}
+
+/** 變化題的資料庫存取（以練習為單位） */
+export class DrizzleVariantRepository implements VariantStore {
+  constructor(private practiceId: number) {}
+
+  /** 讀取 id 大於 afterId 的變化題（增量同步用） */
+  async listAfter(afterId: number): Promise<VariantRow[]> {
+    return db
+      .select()
+      .from(adaptiveItemVariantSchema)
+      .where(
+        and(
+          eq(adaptiveItemVariantSchema.practiceId, this.practiceId),
+          gt(adaptiveItemVariantSchema.id, afterId),
+        ),
+      )
+      .orderBy(asc(adaptiveItemVariantSchema.id));
+  }
+
+  async insert(sourceItemId: string, item: Omit<Item, 'id'>): Promise<VariantRow> {
+    const [row] = await db
+      .insert(adaptiveItemVariantSchema)
+      .values({
+        practiceId: this.practiceId,
+        knowledgeId: item.knowledgeId,
+        sourceItemId,
+        item: {
+          prompt: item.prompt,
+          options: item.options,
+          answerIndex: item.answerIndex,
+          explanation: item.explanation,
+          difficulty: item.difficulty,
+        },
+      })
+      .returning();
+    return row!;
   }
 }

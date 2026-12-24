@@ -50,7 +50,7 @@ export async function POST(
       return Response.json({ error: AI_KICKED_MESSAGE, code: 'AI_SUSPECTED' }, { status: 403 });
     }
 
-    const item = service.findItem(body.itemId);
+    const item = await service.findItem(body.itemId);
     if (!item) {
       return Response.json({ error: `題目不存在：${body.itemId}` }, { status: 404 });
     }

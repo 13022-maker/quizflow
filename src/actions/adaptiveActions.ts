@@ -743,3 +743,40 @@ export async function deleteAdaptiveSubject(subjectId: number): Promise<{ error?
   revalidatePath('/dashboard/adaptive/subjects');
   return {};
 }
+
+const releaseStuckSchema = z.object({
+  practiceId: z.number().int().positive(),
+  studentKey: z.string().trim().min(1).max(30),
+  knowledgeId: z.string().trim().min(1).max(100),
+});
+
+/**
+ * 解除學生的卡關標記（班級儀表板「我已協助，讓他繼續」按鈕）。
+ * 學生在某知識點作答多題仍未精熟、或題目用完時，系統會停止派題並通知老師；
+ * 老師當面協助後按下解除：清除卡關計數，並把該知識點的題目重新開放作答。
+ */
+export async function releaseAdaptiveStuck(practiceId: number, studentKey: string, knowledgeId: string) {
+  const { userId } = await auth();
+  if (!userId) {
+    throw new Error('請先登入');
+  }
+  const parsed = releaseStuckSchema.parse({ practiceId, studentKey, knowledgeId });
+
+  const [practice] = await db
+    .select()
+    .from(adaptivePracticeSchema)
+    .where(
+      and(
+        eq(adaptivePracticeSchema.id, parsed.practiceId),
+        eq(adaptivePracticeSchema.ownerId, userId), // 只能操作自己的練習
+      ),
+    );
+  if (!practice) {
+    throw new Error('練習不存在');
+  }
+
+  const service = await getAdaptiveService(practice.id, practice.subjectId);
+  await service.layer.releaseStuck(parsed.studentKey, parsed.knowledgeId);
+
+  revalidatePath(`/dashboard/adaptive/${parsed.practiceId}`);
+}
