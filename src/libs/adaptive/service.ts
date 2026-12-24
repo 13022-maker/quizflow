@@ -1,7 +1,9 @@
 /**
  * AdaptiveService — 適性學習的服務單例（每個「適性練習」一個實例）
- * 組裝「BKT 引擎＋導師層＋Drizzle 儲存」；globalThis 快取跨請求／熱重載共用
- * （導師層的卡關計數、進行中課文存在記憶體，重建會遺失）。
+ * 組裝「BKT 引擎＋導師層＋Drizzle 儲存」；globalThis 快取跨請求／熱重載共用。
+ * 導師層的卡關計數、待讀課文、提示層數都存在資料庫（adaptive_student_state.tutor_state），
+ * 每個請求重新讀取，Vercel 多台機器之間一致。AI 變化題存在 adaptive_item_variant，
+ * 每次取得服務時增量同步進引擎題庫。
  * 學習事件 sink：非同步寫入 adaptive_event 表（失敗只記 log，不中斷教學流程）。
  */
 import { eq } from 'drizzle-orm';
@@ -16,7 +18,8 @@ import {
 
 import { ClaudeTutorProvider } from './claude-provider';
 import { AdaptiveEngine, type Item } from './engine';
-import { DrizzleAdaptiveRepository } from './repository';
+import { generateConceptHint, generateVariantItem } from './itemAssist';
+import { DrizzleAdaptiveRepository, DrizzleTutorStateStore, DrizzleVariantRepository } from './repository';
 import { getSubject, type Subject } from './subjects';
 import {
   BloomTutorLayer,
@@ -25,14 +28,17 @@ import {
   TemplateTutorProvider,
   type TutorProvider,
 } from './tutor';
+import { createVariantSource, type PracticeVariantSource } from './variants';
 
 export type AdaptiveService = {
   subject: Subject;
   engine: AdaptiveEngine;
   layer: BloomTutorLayer;
   repo: DrizzleAdaptiveRepository;
-  /** 依題目 id 查題（answers API 判題用） */
-  findItem: (itemId: string) => Item | undefined;
+  tutorStore: DrizzleTutorStateStore;
+  variants: PracticeVariantSource;
+  /** 依題目 id 查題（含變化題；本機找不到時先同步資料庫的變化題再找一次） */
+  findItem: (itemId: string) => Promise<Item | undefined>;
 };
 
 /** 學習事件 → adaptive_event 資料列（fire-and-forget，姓名查 state 表反正規化存入） */
@@ -92,9 +98,28 @@ function createService(practiceId: number, subject: Subject): AdaptiveService {
   const engine = new AdaptiveEngine(subject.graph, subject.itemBank, repo);
 
   // 有 Claude 金鑰用 LLM 生成課文與即答，否則離線模板（教學流程不中斷）
-  const tutor: TutorProvider = Env.ANTHROPIC_API_KEY
+  const base: TutorProvider = Env.ANTHROPIC_API_KEY
     ? new ClaudeTutorProvider(subject)
     : new TemplateTutorProvider();
+  // 變化題與觀念提示走 generateAIText（學生端＝Gemini），不需要 Claude 金鑰；
+  // 失敗時回 null，導師層會改用模板提示／判定卡關請老師協助
+  const tutor: TutorProvider = {
+    generateLesson: (evidence, onDelta) => base.generateLesson(evidence, onDelta),
+    answerAnnotation: context => base.answerAnnotation(context),
+    generateVariant: async (source, node, existingPrompts) => {
+      const variant = await generateVariantItem(subject, source, node, existingPrompts);
+      return variant ? { ...variant, id: 'pending' } : null; // id 由資料庫產生後再換掉
+    },
+    generateHint: (item, node) => generateConceptHint(subject, item, node),
+  };
+
+  const tutorStore = new DrizzleTutorStateStore(practiceId);
+  const variants = createVariantSource({
+    engine,
+    graph: subject.graph,
+    tutor,
+    store: new DrizzleVariantRepository(practiceId),
+  });
 
   const layer = new BloomTutorLayer(
     engine,
@@ -102,6 +127,7 @@ function createService(practiceId: number, subject: Subject): AdaptiveService {
     subject.itemBank,
     tutor,
     makeLogSink(practiceId, repo),
+    { store: tutorStore, variants },
   );
 
   return {
@@ -109,7 +135,16 @@ function createService(practiceId: number, subject: Subject): AdaptiveService {
     engine,
     layer,
     repo,
-    findItem: itemId => subject.itemBank.items.find(it => it.id === itemId),
+    tutorStore,
+    variants,
+    findItem: async (itemId) => {
+      const found = engine.findItem(itemId);
+      if (found) {
+        return found;
+      }
+      await variants.sync(); // 可能是別台機器剛產生的變化題
+      return engine.findItem(itemId);
+    },
   };
 }
 
@@ -130,6 +165,9 @@ export async function getAdaptiveService(
     service = createService(practiceId, subject);
     globalStore.__adaptiveServices.set(practiceId, service);
   }
+  // 增量同步變化題（只查新增的資料列；失敗不影響派題）
+  await service.variants.sync().catch(error =>
+    console.error(`[adaptive] 變化題同步失敗：${(error as Error).message}`));
   return service;
 }
 
@@ -155,8 +193,8 @@ export function toErrorResponse(error: unknown): Response {
   console.error(`[adaptive-api] ${new Date().toISOString()} ${message}`);
   const status = message.includes('不存在')
     ? 404 // 練習 / 學生 / 題目不存在
-    : message.includes('沒有進行中的課文')
-      ? 409 // 狀態衝突：沒有課文卻要提問或完成閱讀
+    : message.includes('沒有進行中的課文') || message.includes('不是目前派給你的題目')
+      ? 409 // 狀態衝突：沒有課文卻要提問或完成閱讀；對非目前題目要提示
       : 400;
   return Response.json({ error: message }, { status });
 }

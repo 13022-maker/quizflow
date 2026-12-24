@@ -44,6 +44,8 @@ export type Item = {
   answerIndex: number; // 正確選項索引——只存在伺服器端，派題 API 會剝除後才回傳前端
   explanation?: string; // 作答後顯示的一句話解析（也隨派題剝除，判題後才回傳）
   bloomLevel?: '記憶' | '理解' | '應用' | '分析' | '評鑑' | '創造'; // YouTube 匯入才有值：Bloom's Taxonomy 認知層次
+  hints?: string[]; // 選填：出題者寫好的提示文字（看提示第 1 層優先使用，不可洩漏答案）
+  variantOf?: string; // AI 生成的同概念變化題才有值：來源題 id
 };
 
 /** 題庫 */
@@ -62,7 +64,9 @@ export type KnowledgeMastery = {
 export type StudentState = {
   studentId: string;
   knowledge: Map<string, KnowledgeMastery>; // key = 知識點 id
-  answeredItemIds: Set<string>; // 已作答題目（避免短期內重複派同一題）
+  // 已作答題目（作答後正解即揭露，之後再遇到只算「複習」）。
+  // Set 保留插入順序；每次作答都移到最後，所以第一個元素＝最久沒做的題
+  answeredItemIds: Set<string>;
   itemWrongCounts: Record<string, number>; // key = itemId，累計答錯次數（弱點概念卡取全班前3名用）
 };
 
@@ -82,6 +86,9 @@ export type DispatchResult = {
   targetKnowledgeId: string;
   isRemediation: boolean; // 是否為前置知識點的補強派案
   reason: string; // 人類可讀的診斷說明（供教師端 dashboard 顯示）
+  // 該知識點已沒有「沒做過的題」，這題是做過的複習題（答對不加精熟度，因為正解看過了）。
+  // 導師層看到這個旗標會先嘗試產生同概念的變化題，產生不了才判定卡關。
+  isReview?: boolean;
 };
 
 /**
@@ -145,7 +152,8 @@ export const ENGINE_CONFIG = {
   DIFFICULTY_STEP_DOWN: 0.2, // 答錯 → 難度下調幅度
   MIN_DIFFICULTY: 0.1,
   MAX_DIFFICULTY: 1.0,
-  FRESH_GAP_TOLERANCE: 0.3, // 新題與目標難度落差超過此值時，允許重派已作答過的題
+  // 註：舊版的 FRESH_GAP_TOLERANCE（新題難度落差大時允許重派做過的題）已移除——
+  // 做過的題正解已揭露，重派等於讓學生背答案就能精熟（2026-12 模擬：18 題全精熟）。
   FAST_ANSWER_SEC: 30, // 低於此秒數視為「快速作答」，學習轉移率小幅加成
   SLOW_ANSWER_SEC: 90, // 高於此秒數視為「猶豫作答」，學習轉移率略降
 } as const;
@@ -201,7 +209,8 @@ export class AdaptiveEngine {
     repository: StudentStateRepository = new InMemoryStudentRepository(),
   ) {
     this.graph = graph;
-    this.itemBank = itemBank;
+    // 複製一份題陣列：變化題會 addItems 進來，不能污染內建學科共用的題庫常數
+    this.itemBank = { items: [...itemBank.items] };
     this.repo = repository;
     this.topoOrder = this.topologicalSort(graph);
   }
@@ -304,7 +313,7 @@ export class AdaptiveEngine {
    *      （沿拓撲排序掃描時，未精熟的前置一定排在更前面，因此正常情況下
    *        第一個未精熟節點必然已解鎖；此處防禦性檢查同時產生診斷理由。）
    *   3. 在目標知識點的題目中，挑「難度最接近學生當前目標難度」的一題；
-   *      優先派未作答過的題，全部答過才允許重複。
+   *      只派未作答過的題；全部答過才派「最久沒做」的複習題並標記 isReview。
    *   4. 全部知識點皆精熟 → 回傳 null（課程完成）。
    */
   async getNextItem(studentId: string): Promise<DispatchResult | null> {
@@ -337,32 +346,33 @@ export class AdaptiveEngine {
       reason = `「${targetNode.name}」學習中（精熟度 ${km.mastery.toFixed(2)}），依目標難度派題`;
     }
 
-    // 步驟 3：在目標知識點題目中，選「難度最接近目標難度」的題目（並列時隨機挑一題）
+    // 步驟 3：在目標知識點題目中，選「難度最接近目標難度」的新題（並列時隨機挑一題）
     const km = this.getMastery(state, targetNode.id);
     const candidates = this.itemBank.items.filter(it => it.knowledgeId === targetNode!.id);
     if (candidates.length === 0) {
       throw new Error(`題庫中沒有知識點「${targetNode.id}」的題目`);
     }
-    // 優先使用未作答過的題目；但若最接近的新題與目標難度落差過大
-    // （> FRESH_GAP_TOLERANCE），允許重派已作答過的題——例如補強課文讀完後
-    // 難度已下修，此時重試先前答錯的簡單題，正是精熟學習法的正確做法
+    // 只派沒做過的題：做過的題作答後已揭露正解，再派一次就變成背答案
     const fresh = candidates.filter(it => !state.answeredItemIds.has(it.id));
-    let item = fresh.length > 0
-      ? pickNearestByDifficulty(fresh, km.targetDifficulty)
-      : pickNearestByDifficulty(candidates, km.targetDifficulty);
-    if (
-      Math.abs(item.difficulty - km.targetDifficulty) > ENGINE_CONFIG.FRESH_GAP_TOLERANCE
-    ) {
-      const overall = pickNearestByDifficulty(candidates, km.targetDifficulty); // 含已作答的完整題池
-      if (
-        Math.abs(overall.difficulty - km.targetDifficulty)
-        < Math.abs(item.difficulty - km.targetDifficulty)
-      ) {
-        item = overall;
-      }
+    if (fresh.length > 0) {
+      const item = pickNearestByDifficulty(fresh, km.targetDifficulty);
+      return { item, targetKnowledgeId: targetNode.id, isRemediation, reason };
     }
 
-    return { item, targetKnowledgeId: targetNode.id, isRemediation, reason };
+    // 新題用完：退回「最久沒做」的複習題，並標記 isReview（答對不加精熟度）。
+    // 導師層會先嘗試補一題同概念變化題，補不出來才判定卡關。
+    const lastId = [...state.answeredItemIds].at(-1);
+    const byRecency = [...state.answeredItemIds]
+      .map(id => candidates.find(it => it.id === id))
+      .filter((it): it is Item => it !== undefined);
+    const review = byRecency.find(it => it.id !== lastId) ?? byRecency[0] ?? candidates[0]!;
+    return {
+      item: review,
+      targetKnowledgeId: targetNode.id,
+      isRemediation,
+      reason: `${reason}；題目都做過了，派複習題`,
+      isReview: true,
+    };
   }
 
   /**
@@ -400,9 +410,18 @@ export class AdaptiveEngine {
 
     const km = this.getMastery(state, item.knowledgeId);
     km.attempts += 1;
+    // 這題以前做過 → 正解已揭露過，答對只代表記得答案，不是學會概念
+    const isReview = state.answeredItemIds.has(itemId);
+    state.answeredItemIds.delete(itemId); // 移到最後：維持「最近作答」順序
     state.answeredItemIds.add(itemId);
     if (!isCorrect) {
       state.itemWrongCounts[itemId] = (state.itemWrongCounts[itemId] ?? 0) + 1;
+    }
+
+    // 複習題答對：沒有新證據，精熟度與目標難度都不動（只記作答次數）
+    if (isReview && isCorrect) {
+      await this.repo.save(state);
+      return km;
     }
 
     // --- 步驟 1：計算題目層級的 guess / slip（隨難度修正）---
@@ -458,6 +477,49 @@ export class AdaptiveEngine {
 
     await this.repo.save(state); // 狀態變更後寫回儲存層（持久化實作在此落盤）
     return km;
+  }
+
+  /** 依 id 查題（含後來加入的變化題） */
+  findItem(itemId: string): Item | undefined {
+    return this.itemBank.items.find(it => it.id === itemId);
+  }
+
+  /** 某知識點目前的所有題目（含變化題） */
+  getItemsForKnowledge(knowledgeId: string): Item[] {
+    return this.itemBank.items.filter(it => it.knowledgeId === knowledgeId);
+  }
+
+  /** 加入新題（AI 同概念變化題）；已存在的 id 會略過，回傳實際新增數量 */
+  addItems(items: Item[]): number {
+    let added = 0;
+    for (const item of items) {
+      if (!this.graph.nodes.some(n => n.id === item.knowledgeId)) {
+        continue; // 不屬於本學科的知識點，略過
+      }
+      if (!this.findItem(item.id)) {
+        this.itemBank.items.push(item);
+        added += 1;
+      }
+    }
+    return added;
+  }
+
+  /** 某知識點是否還有這位學生沒做過的題 */
+  async hasFreshItem(studentId: string, knowledgeId: string): Promise<boolean> {
+    const state = await this.getStudent(studentId);
+    return this.getItemsForKnowledge(knowledgeId).some(it => !state.answeredItemIds.has(it.id));
+  }
+
+  /**
+   * 老師解除卡關時呼叫：把該知識點的題目從「做過」清單移除，讓學生重新作答。
+   * （老師已當面重新教過，這些題重新當成新題計分）
+   */
+  async reopenKnowledgeItems(studentId: string, knowledgeId: string): Promise<void> {
+    const state = await this.getStudent(studentId);
+    for (const it of this.getItemsForKnowledge(knowledgeId)) {
+      state.answeredItemIds.delete(it.id);
+    }
+    await this.repo.save(state);
   }
 
   /** 取得學生單一知識點狀態的唯讀快照（供外部導師層診斷用，回傳複本、不可回寫） */
