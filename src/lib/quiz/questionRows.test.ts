@@ -305,3 +305,63 @@ describe('答案格式正規化（文件表格 regression）', () => {
     expect(rows[0]!.correctAnswers).toBeNull();
   });
 });
+
+describe('buildQuestionInsertRows 別名（P1）', () => {
+  it('fill：answer 陣列視為別名清單存入 correctAnswers', () => {
+    const rows = buildQuestionInsertRows(
+      [{ type: 'fill', question: '行程先進 ___ 等待', answer: ['就緒佇列', 'ready queue'] }],
+      1,
+      1,
+    );
+
+    expect(rows[0]!.correctAnswers).toEqual(['就緒佇列', 'ready queue']);
+  });
+
+  it('fill：answer 字串用 || 分隔別名也拆開；別名正規化去重複', () => {
+    const rows = buildQuestionInsertRows(
+      [
+        { type: 'fill', question: 'Q1 ___', answer: '排程||scheduling' },
+        { type: 'fill', question: 'Q2 ___', answer: ['Ready', 'ready', ' 就緒 '] },
+      ],
+      1,
+      1,
+    );
+
+    expect(rows[0]!.correctAnswers).toEqual(['排程', 'scheduling']);
+    expect(rows[1]!.correctAnswers).toEqual(['Ready', '就緒']);
+  });
+
+  it('fill：別名全空視為沒給答案（交驗證器攔下）', () => {
+    const rows = buildQuestionInsertRows(
+      [{ type: 'fill', question: 'Q ___', answer: ['', '  '] }],
+      1,
+      1,
+    );
+
+    expect(rows[0]!.correctAnswers).toBeNull();
+  });
+
+  it('short：answer 陣列別名保留；字串參考答案不拆 ||', () => {
+    const rows = buildQuestionInsertRows(
+      [
+        { type: 'short', question: 'Q1', answer: ['排程', 'scheduling'] },
+        { type: 'short', question: 'Q2', answer: '說明 a||b 的差異' },
+      ],
+      1,
+      1,
+    );
+
+    expect(rows[0]!.correctAnswers).toEqual(['排程', 'scheduling']);
+    expect(rows[1]!.correctAnswers).toEqual(['說明 a||b 的差異']);
+  });
+
+  it('cloze：[[中文||English]] 每格一筆、別名以 || 連接', () => {
+    const rows = buildQuestionInsertRows(
+      [{ type: 'cloze', question: '先進[[就緒佇列||ready queue]]等待[[排程]]。' }],
+      1,
+      1,
+    );
+
+    expect(rows[0]!.correctAnswers).toEqual(['就緒佇列||ready queue', '排程']);
+  });
+});

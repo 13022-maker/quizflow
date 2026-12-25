@@ -628,6 +628,13 @@ export function QuestionForm({ defaultValues, onSubmit, onCancel, isPending, qui
           <p className="mt-1 text-xs text-muted-foreground">
             未填則 AI 會依題幹語意自行判斷（準確度較低）。
           </p>
+          {correctAnswers.length > 0 && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              可接受答案（學生填任一寫法都算對，精準比對）：
+              {correctAnswers.join(' / ')}
+              。編輯參考答案不會移除這些別名。
+            </p>
+          )}
         </div>
       )}
 

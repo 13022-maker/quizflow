@@ -10,7 +10,7 @@
 import { type BloomLevel, normalizeBloomLevel } from '@/lib/ai/bloomTagging';
 import { sanitizeStoredDiagramSvg } from '@/lib/ai/diagramSvg';
 import { stripOptionLabel } from '@/lib/ai/optionText';
-import { extractClozeAnswers } from '@/lib/cloze';
+import { extractClozeAnswerEntries, normalizeAnswerText, splitAnswerAliases } from '@/lib/cloze';
 import type { questionSchema } from '@/models/Schema';
 
 export type FileQuestionType = 'mc' | 'tf' | 'fill' | 'short' | 'rank' | 'listening' | 'cloze';
@@ -146,9 +146,10 @@ export function buildQuestionInsertRows(
     let correctAnswers: string[] = [];
 
     if (q.type === 'cloze') {
-      // 克漏字題：body 直接是 AI 回傳含 [[詞彙]] 標記的文章，答案從標記反推。
+      // 克漏字題：body 直接是 AI 回傳含 [[詞彙]] 標記的文章，答案從標記反推，
+      // 每格一筆、[[中文||English]] 別名以 || 連接存同一筆。
       // 沒標記就留空正解讓驗證器攔下，不再靜默退回簡答題。
-      correctAnswers = extractClozeAnswers(q.question ?? '');
+      correctAnswers = extractClozeAnswerEntries(q.question ?? '');
     } else if (q.type === 'mc' || q.type === 'listening' || q.type === 'rank') {
       options = (q.options ?? []).map((text, i) => ({
         id: String.fromCharCode(97 + i), // a, b, c, d
@@ -174,9 +175,24 @@ export function buildQuestionInsertRows(
       const normalized = normalizeTrueFalseAnswer(q.answer);
       correctAnswers = normalized ? [normalized] : [];
     } else {
-      // 填空 / 簡答：直接存 answer 字串（去頭尾空白；空白視為沒給答案）
-      const ansStr = typeof q.answer === 'string' ? q.answer.trim() : '';
-      correctAnswers = ansStr ? [ansStr] : [];
+      // 填空 / 簡答：answer 字串存單一正解；陣列視為別名清單
+      // （中文／英文／縮寫任一命中即對，見 responseActions 精準比對）。
+      // fill 字串若用 || 分隔別名也拆開；short 是參考答案全文，不拆。
+      // 別名去空白、依正規化去重複（Ready 與 ready 只留一個）；全空視為沒給答案。
+      const rawAliases = Array.isArray(q.answer)
+        ? q.answer.flatMap(a => (typeof a === 'string' ? splitAnswerAliases(a) : []))
+        : typeof q.answer === 'string'
+          ? (q.type === 'fill' ? splitAnswerAliases(q.answer) : [q.answer.trim()].filter(Boolean))
+          : [];
+      const seenNormalized = new Set<string>();
+      correctAnswers = rawAliases.filter((alias) => {
+        const key = normalizeAnswerText(alias);
+        if (!key || seenNormalized.has(key)) {
+          return false;
+        }
+        seenNormalized.add(key);
+        return true;
+      });
     }
 
     return {

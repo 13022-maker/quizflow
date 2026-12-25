@@ -352,3 +352,28 @@ describe('submissionsToCsv', () => {
     expect(lines[1]).toBe('301,王小明,100,100,0,0,2026/11/09 14:03,12,填了只有 AI 看得到的陷阱欄位、作答速度快得不合理');
   });
 });
+
+describe('scorePracticePageSubmission 填空別名（P1）', () => {
+  const aliasKey = buildFillBlankAnswerKey([
+    { groupLabel: 'g', before: '', after: '', answer: '就緒佇列||ready queue' },
+    { groupLabel: 'g', before: '', after: '', answer: '排程||scheduling' },
+  ], 3);
+
+  it('填英文別名、大小寫不同、全形都算對', () => {
+    const r = scorePracticePageSubmission(aliasKey, [
+      { typed: 'Ready Queue', hintUses: 0 },
+      { typed: 'ｓｃｈｅｄｕｌｉｎｇ', hintUses: 0 },
+    ]);
+
+    expect(r.ok && r.score).toBe(100);
+  });
+
+  it('填中文主答案也算對；填錯別名不算', () => {
+    const r = scorePracticePageSubmission(aliasKey, [
+      { typed: '就緒佇列', hintUses: 0 },
+      { typed: 'waiting', hintUses: 0 },
+    ]);
+
+    expect(r.ok && r.detail.correctCount).toBe(1);
+  });
+});

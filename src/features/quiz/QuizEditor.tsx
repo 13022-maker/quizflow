@@ -71,13 +71,13 @@ const MENU_SECTION_LABEL = 'px-2 pb-1 pt-2 text-[11px] font-medium tracking-wide
 const MENU_PILL_ROW = 'flex items-center justify-between gap-2 px-2 py-1 text-sm';
 const MENU_PILL = 'cursor-pointer rounded-full border px-2.5 py-0.5 text-xs';
 
-// FileQuizGenerator 回傳的題目格式（純文字 answer，不含 rank）
+// FileQuizGenerator 回傳的題目格式（不含 rank；fill answer 可能是別名陣列）
 type FileQuestionType = 'mc' | 'tf' | 'fill' | 'short';
 type FileGeneratedQuestion = {
   type: FileQuestionType;
   question: string;
   options?: string[];
-  answer: string;
+  answer: string | string[];
   explanation?: string;
   diagramSvg?: string; // AI 自動生成的圖解 SVG(mc/tf/fill 題型才可能有)
 };
@@ -895,6 +895,7 @@ export function QuizEditor({
       )}
       {showAIModal && initialQuiz.quizMode !== 'vocab' && (
         <AIQuizModal
+          quizId={String(initialQuiz.id)}
           defaultTopic={aiPrefill || buildDefaultTopic(initialQuiz.description)}
           onImport={handleAIImport}
           onClose={() => setShowAIModal(false)}
@@ -905,6 +906,7 @@ export function QuizEditor({
       {/* 上傳講義命題 Modal */}
       {showFileGenerator && (
         <FileQuizGenerator
+          quizId={String(initialQuiz.id)}
           onImport={handleFileImport}
           onClose={() => setShowFileGenerator(false)}
           isPro={isPro}

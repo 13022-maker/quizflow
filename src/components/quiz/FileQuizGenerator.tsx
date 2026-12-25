@@ -13,7 +13,8 @@ type GeneratedQuestion = {
   type: QuestionType;
   question: string;
   options?: string[];
-  answer: string;
+  // fill 單一空格可能是別名陣列（中文／英文任一命中即對）
+  answer: string | string[];
   explanation?: string;
   diagramSvg?: string; // AI 自動生成的圖解 SVG(mc/tf/fill 題型才可能有;由 generate-questions/generate-from-file 附上)
 };
@@ -21,9 +22,11 @@ type GeneratedQuestion = {
 type GeneratedResult = {
   title: string;
   questions: GeneratedQuestion[];
+  duplicatesRemoved?: number;
 };
 
 type Props = {
+  quizId?: string;
   onImport: (questions: GeneratedQuestion[], title: string) => void;
   onClose: () => void;
   /** Pro 或以上（含 30 天試用）；非 Pro 時 Claude 模型選項 disabled */
@@ -63,7 +66,7 @@ function formatSize(bytes: number) {
 // Vercel Serverless request body 上限 ~4.5MB，超過就要在前端裁切
 const MAX_UPLOAD_SIZE = 4.5 * 1024 * 1024;
 
-export default function FileQuizGenerator({ onImport, onClose, isPro }: Props) {
+export default function FileQuizGenerator({ quizId, onImport, onClose, isPro }: Props) {
   const [file, setFile] = useState<File | null>(null);
   const [types, setTypes] = useState<QuestionType[]>(['mc']);
   const [count, setCount] = useState(5);
@@ -168,6 +171,9 @@ export default function FileQuizGenerator({ onImport, onClose, isPro }: Props) {
         }
       }
 
+      if (quizId) {
+        fd.append('quizId', quizId);
+      }
       fd.append('types', JSON.stringify(types));
       fd.append('count', String(count));
       fd.append('difficulty', difficulty);
@@ -425,6 +431,14 @@ export default function FileQuizGenerator({ onImport, onClose, isPro }: Props) {
                       {' '}
                       題，確認匯入後會自動加入編輯器
                     </p>
+                    {Boolean(result.duplicatesRemoved) && (
+                      <p className="mt-1 text-xs text-amber-700">
+                        已自動移除
+                        {result.duplicatesRemoved}
+                        {' '}
+                        題與已有題目近似重複的題目
+                      </p>
+                    )}
                   </div>
                   <MissingCodeWarning questions={result.questions} />
                   <div className="flex gap-2">

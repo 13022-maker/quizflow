@@ -158,12 +158,16 @@ export function splitAnswerParts(answer: string, n: number): string[] | null {
 
 /**
  * 取得每一格的正解：correctAnswers 已經是 n 筆就直接用，只有 1 筆就嘗試拆開；
- * 對不上空格數回傳 null（呼叫端自行決定 fallback）。
+ * 單格題的 correctAnswers 多筆是別名清單（中文／英文），以 || 連成一筆回傳，
+ * 批改端拆別名任一命中即對。對不上空格數回傳 null（呼叫端自行決定 fallback）。
  */
 export function resolveBlankAnswers(correctAnswers: readonly string[] | null | undefined, n: number): string[] | null {
   const list = (correctAnswers ?? []).map(s => s.trim()).filter(Boolean);
   if (n <= 0 || list.length === 0) {
     return null;
+  }
+  if (n === 1 && list.length > 1) {
+    return [list.join('||')];
   }
   if (list.length === n) {
     return list;

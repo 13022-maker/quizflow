@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  answerMatchesAliases,
   applyRandomClozeBlanks,
   countClozeBlanks,
+  extractClozeAnswerAliases,
+  extractClozeAnswerEntries,
   extractClozeAnswers,
   findClozeCandidates,
   gradeClozeAnswers,
+  normalizeAnswerText,
   parseClozeBody,
   pickClozeHintOptions,
   stripClozeMarkers,
@@ -21,7 +25,7 @@ describe('parseClozeBody', () => {
   it('解析單一標記，前後都有文字', () => {
     expect(parseClozeBody('光合作用需要[[陽光]]才能進行。')).toEqual([
       { kind: 'text', text: '光合作用需要' },
-      { kind: 'blank', index: 0, answer: '陽光' },
+      { kind: 'blank', index: 0, answer: '陽光', aliases: ['陽光'] },
       { kind: 'text', text: '才能進行。' },
     ]);
   });
@@ -29,28 +33,28 @@ describe('parseClozeBody', () => {
   it('解析多個標記，index 依出現順序遞增', () => {
     expect(parseClozeBody('需要[[陽光]]、水和[[二氧化碳]]。')).toEqual([
       { kind: 'text', text: '需要' },
-      { kind: 'blank', index: 0, answer: '陽光' },
+      { kind: 'blank', index: 0, answer: '陽光', aliases: ['陽光'] },
       { kind: 'text', text: '、水和' },
-      { kind: 'blank', index: 1, answer: '二氧化碳' },
+      { kind: 'blank', index: 1, answer: '二氧化碳', aliases: ['二氧化碳'] },
       { kind: 'text', text: '。' },
     ]);
   });
 
   it('標記在開頭或結尾時不多出空的 text 段落', () => {
     expect(parseClozeBody('[[陽光]]很重要')).toEqual([
-      { kind: 'blank', index: 0, answer: '陽光' },
+      { kind: 'blank', index: 0, answer: '陽光', aliases: ['陽光'] },
       { kind: 'text', text: '很重要' },
     ]);
     expect(parseClozeBody('很重要的是[[陽光]]')).toEqual([
       { kind: 'text', text: '很重要的是' },
-      { kind: 'blank', index: 0, answer: '陽光' },
+      { kind: 'blank', index: 0, answer: '陽光', aliases: ['陽光'] },
     ]);
   });
 
   it('標記內容前後空白會被 trim', () => {
     expect(parseClozeBody('需要[[ 陽光 ]]。')).toEqual([
       { kind: 'text', text: '需要' },
-      { kind: 'blank', index: 0, answer: '陽光' },
+      { kind: 'blank', index: 0, answer: '陽光', aliases: ['陽光'] },
       { kind: 'text', text: '。' },
     ]);
   });
@@ -372,5 +376,54 @@ describe('pickClozeHintOptions', () => {
     });
 
     expect(Math.max(...normalizedCounts.values())).toBe(1);
+  });
+});
+
+describe('克漏字別名 [[中文||English]]', () => {
+  it('解析：主答案取第一個別名，aliases 保留全部', () => {
+    const body = '行程先進[[就緒佇列||ready queue]]等待[[排程||scheduling]]。';
+
+    expect(extractClozeAnswers(body)).toEqual(['就緒佇列', '排程']);
+    expect(extractClozeAnswerAliases(body)).toEqual([['就緒佇列', 'ready queue'], ['排程', 'scheduling']]);
+    expect(extractClozeAnswerEntries(body)).toEqual(['就緒佇列||ready queue', '排程||scheduling']);
+    expect(countClozeBlanks(body)).toBe(2);
+  });
+
+  it('批改：填英文別名、大小寫不同、全形都算對', () => {
+    const entries = extractClozeAnswerEntries('先進[[就緒佇列||ready queue]]等待[[排程||scheduling]]。');
+
+    expect(gradeClozeAnswers(entries, ['Ready Queue', 'SCHEDULING']).isCorrect).toBe(true);
+    expect(gradeClozeAnswers(entries, ['就緒佇列', '排程']).isCorrect).toBe(true);
+    expect(gradeClozeAnswers(entries, ['ｒｅａｄｙ ｑｕｅｕｅ', 'scheduling']).isCorrect).toBe(true);
+    expect(gradeClozeAnswers(entries, ['等待佇列', 'scheduling']).perBlank).toEqual([false, true]);
+  });
+
+  it('無別名的舊題目行為不變；程式題單一 | 不被當別名分隔', () => {
+    expect(gradeClozeAnswers(['陽光', 'a|b'], ['陽光', 'a|b']).isCorrect).toBe(true);
+    expect(gradeClozeAnswers(['a|b'], ['a']).isCorrect).toBe(false);
+  });
+
+  it('提示選項只顯示主答案，幹擾項不是任一別名', () => {
+    const options = pickClozeHintOptions(['排程||scheduling', '中斷||interrupt', '分頁||paging'], 0)!;
+
+    expect(options).toContain('排程');
+    expect(options).not.toContain('scheduling');
+    expect(options).toHaveLength(3);
+  });
+});
+
+describe('normalizeAnswerText / answerMatchesAliases', () => {
+  it('全半形、大小寫、空白、尾隨標點正規化', () => {
+    expect(normalizeAnswerText('  Ｒｅａｄｙ   Queue。 ')).toBe('ready queue');
+    expect(answerMatchesAliases('ready.', ['Ready'])).toBe(true);
+    expect(answerMatchesAliases('「葉綠體」', ['葉綠體'])).toBe(true);
+    expect(answerMatchesAliases('', ['葉綠體'])).toBe(false);
+  });
+
+  it('數字千分位去除，但單位不去除', () => {
+    expect(answerMatchesAliases('1,000', ['1000'])).toBe(true);
+    expect(answerMatchesAliases('１，０００', ['1000'])).toBe(true);
+    expect(answerMatchesAliases('8', ['8GB'])).toBe(false);
+    expect(answerMatchesAliases('8 GB', ['8GB'])).toBe(false);
   });
 });

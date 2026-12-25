@@ -438,7 +438,7 @@ ${PRACTICE_PAGE_SUBMIT_CLIENT_JS}
     if(s.hintUses>0){
       var hintBox=document.getElementById('hintBox');
       hintBox.className='hintbox show';
-      hintBox.textContent='正確答案是「'+q.answers.join('」「')+'」，已看答案 '+s.hintUses+' 次，這題扣 '+Math.min(100,HINT_PENALTY_PERCENT*s.hintUses)+'% 分數';
+      hintBox.textContent='正確答案是「'+q.answers.map(function(a){ return a.split('||').join(' / '); }).join('」「')+'」，已看答案 '+s.hintUses+' 次，這題扣 '+Math.min(100,HINT_PENALTY_PERCENT*s.hintUses)+'% 分數';
     }
     if(s.checked){
       var explainBox=document.getElementById('explainBox');
@@ -468,7 +468,9 @@ ${PRACTICE_PAGE_SUBMIT_CLIENT_JS}
     /* 送給 server 的內容 = 各格用 JOINER 串起來，server 以整串比對 answer（同一個 JOINER 串的正解） */
     state[cur].checkedTyped=parts.join(JOINER);
     state[cur].checked=true;
-    state[cur].correct=parts.every(function(p,bi){ return p!==''&&p.toLowerCase()===q.answers[bi].trim().toLowerCase(); });
+    /* 每格答案可含 || 別名（中文||English），正規化後任一命中即對；與 server 重算一致 */
+    function normAns(v){ return v.normalize('NFKC').replace(/\s+/g,' ').trim().replace(/[。．.!！?？、，,；;：:]+$/,'').toLowerCase(); }
+    state[cur].correct=parts.every(function(p,bi){ return p!==''&&q.answers[bi].split('||').some(function(a){ return normAns(a)===normAns(p); }); });
     renderQuestion();
   }
 

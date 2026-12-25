@@ -305,3 +305,28 @@ describe('lessonPackageSchema', () => {
     }
   });
 });
+
+describe('lessonPackageSchema 別名（P1）', () => {
+  const pkgWith = (question: Record<string, unknown>) => ({
+    ...validPackage,
+    quizzes: [{ title: '測驗', questions: [question] }],
+  });
+
+  it('fill / short answer 別名陣列可通過', () => {
+    expect(lessonPackageSchema.safeParse(
+      pkgWith({ type: 'fill', question: '行程先進 ___', answer: ['就緒佇列', 'ready queue'] }),
+    ).success).toBe(true);
+    expect(lessonPackageSchema.safeParse(
+      pkgWith({ type: 'short', question: 'Q', answer: ['排程', 'scheduling'] }),
+    ).success).toBe(true);
+  });
+
+  it('fill answer 陣列全空或空陣列驗證失敗', () => {
+    expect(lessonPackageSchema.safeParse(
+      pkgWith({ type: 'fill', question: 'Q ___', answer: [] }),
+    ).success).toBe(false);
+    expect(lessonPackageSchema.safeParse(
+      pkgWith({ type: 'fill', question: 'Q ___', answer: ['', ' '] }),
+    ).success).toBe(false);
+  });
+});

@@ -106,7 +106,7 @@ export function FlashCard({
         .join('、');
     }
     if (q.correctAnswers && q.correctAnswers.length > 0) {
-      return q.correctAnswers.join('、');
+      return q.correctAnswers.map(a => a.replaceAll('||', ' / ')).join('、');
     }
     return '（無標準答案）';
   };

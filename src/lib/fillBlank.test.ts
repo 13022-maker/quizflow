@@ -118,6 +118,10 @@ describe('resolveBlankAnswers', () => {
     expect(resolveBlankAnswers(['甲、乙'], 2)).toEqual(['甲', '乙']);
   });
 
+  it('單格題多筆 correctAnswers 是別名清單，以 || 連成一筆', () => {
+    expect(resolveBlankAnswers(['就緒佇列', 'ready queue'], 1)).toEqual(['就緒佇列||ready queue']);
+  });
+
   it('對不上回傳 null', () => {
     expect(resolveBlankAnswers(['甲'], 2)).toBeNull();
     expect(resolveBlankAnswers(['甲', '乙', '丙'], 2)).toBeNull();

@@ -8,6 +8,7 @@ import { NextResponse } from 'next/server';
 import { PDFDocument } from 'pdf-lib';
 
 import { checkAndIncrementAiUsage } from '@/actions/aiUsageActions';
+import { buildAnswerAliasRule } from '@/lib/ai/answerAliasPrompt';
 import { parseBloomTags, resolveBloomOptions } from '@/lib/ai/bloomTagging';
 import { buildCodeSnippetRule } from '@/lib/ai/codeSnippetPrompt';
 import { attachDiagramSvgs } from '@/lib/ai/diagramSvg';
@@ -16,6 +17,8 @@ import { QUIZ_MODEL_OPTIONS, type QuizModelChoice } from '@/lib/ai/quizModelOpti
 import { buildSingleAnswerRule } from '@/lib/ai/singleAnswerPrompt';
 import { canUseClaude, FREE_AI_UNAVAILABLE_MESSAGE } from '@/lib/ai/textModel';
 import { ensureCodeSnippets } from '@/lib/codeBlock';
+import { fetchExistingQuestionStems } from '@/lib/quiz/existingQuestionStems';
+import { buildExistingQuestionsNote, dedupeGeneratedQuestions } from '@/lib/quiz/questionDedup';
 import { buildMarkdownDocumentPrompt, isMarkdownFileName, parseMarkdownText } from '@/libs/markdownUpload';
 import { resolvePdfPageRange } from '@/libs/pdfPageLimit';
 
@@ -153,10 +156,10 @@ const DIFF_LABELS: Record<string, string> = {
 const TYPE_LABELS: Record<string, string> = {
   mc: '選擇題（4選1，標明正確選項字母）',
   tf: '是非題（答案為「○」或「✕」）',
-  fill: '填空題（用 ___ 標空格，附答案；同一題有多個空格時，answer 依空格順序用「、」分隔，例如「葉綠體、氧氣」）',
+  fill: '填空題（用 ___ 標空格；單一空格 answer 給別名陣列，如 ["就緒佇列", "ready queue"]；同一題有多個空格時，answer 依空格順序用「、」分隔，例如「葉綠體、氧氣」）',
   short: '簡答題（附參考答案）',
   rank: '排序題（提供 3-5 個項目，answer 為依正確順序排列的項目陣列）',
-  cloze: '克漏字題（80-150 字短文，挑 3-5 個關鍵詞彙用 [[詞彙]] 標記挖空，question 欄位放整段含標記的文章，不需要 answer 欄位）',
+  cloze: '克漏字題（80-150 字短文，挑 3-5 個關鍵詞彙用 [[詞彙]] 標記挖空，可帶英文別名 [[詞彙||English]]，question 欄位放整段含標記的文章，不需要 answer 欄位）',
   listening: '聽力題（type 為 "listening"，4選1，額外提供 listeningText 欄位存放要念的口語化對話或短文）',
 };
 
@@ -165,10 +168,10 @@ const TYPE_LABELS: Record<string, string> = {
 const TYPE_EXAMPLES: Record<string, string> = {
   mc: '    { "type": "mc", "question": "題目", "options": ["(A)..","(B)..","(C)..","(D).."], "answer": "A", "explanation": "說明" }',
   tf: '    { "type": "tf", "question": "敘述句題目", "answer": "○", "explanation": "說明" }',
-  fill: '    { "type": "fill", "question": "含 ___ 的題目", "answer": "答案", "explanation": "" }',
+  fill: '    { "type": "fill", "question": "含 ___ 的題目", "answer": ["中文答案", "English alias"], "explanation": "" }',
   short: '    { "type": "short", "question": "簡答題目", "answer": "參考答案", "explanation": "" }',
   rank: '    { "type": "rank", "question": "請依時間先後排列下列事件", "options": ["文藝復興","工業革命","二次大戰","網際網路誕生"], "answer": ["文藝復興","工業革命","二次大戰","網際網路誕生"], "explanation": "說明" }',
-  cloze: '    { "type": "cloze", "question": "光合作用是植物利用[[葉綠素]]吸收[[陽光]]，將二氧化碳和水轉化成養分與氧氣的過程。", "explanation": "說明" }',
+  cloze: '    { "type": "cloze", "question": "光合作用是植物利用[[葉綠素||chlorophyll]]吸收[[陽光||sunlight]]，將二氧化碳和水轉化成養分與氧氣的過程。", "explanation": "說明" }',
   listening: '    { "type": "listening", "question": "根據內容，以下哪個說法正確？", "options": ["(A)..","(B)..","(C)..","(D).."], "answer": "A", "explanation": "說明", "listeningText": "根據文件內容改寫成口語化的朗讀文字，作為學生聽力素材" }',
 };
 
@@ -247,6 +250,8 @@ export async function POST(request: Request) {
       types,
       countPerType: count,
     });
+  // 避重脈絡：前端帶 quizId 時查該測驗現有題幹（驗所有權、fail-open）
+  const existingStems = await fetchExistingQuestionStems(formData.get('quizId'), userId);
   const typesPrompt = types.map(t => `- ${TYPE_LABELS[t]}，共 ${count} 題`).join('\n');
   // 只放老師勾選的題型範例；沒勾選的題型完全不出現在 prompt 裡（防呆：空陣列退回 mc 範例）
   const questionsExample = types
@@ -275,7 +280,7 @@ export async function POST(request: Request) {
     { "type": "listening", "question": "根據音檔，以下哪個說法正確？", "options": ["(A)..","(B)..","(C)..","(D).."], "answer": "A", "explanation": "說明" }
   ]
 }
-7. 正確答案（A/B/C/D）位置務必平均分散在四個字母之間，不要讓多題答案集中在同一個字母${buildSingleAnswerRule()}`
+7. 正確答案（A/B/C/D）位置務必平均分散在四個字母之間，不要讓多題答案集中在同一個字母${buildSingleAnswerRule()}${buildExistingQuestionsNote(existingStems)}`
     : `請根據以上文件內容出題。
 
 難度：${diffLabel}
@@ -305,7 +310,7 @@ ${hasListening ? '單選題（mc）與聽力題（listening）' : '單選題（m
 - type 必須為 "listening"
 - 必須提供 listeningText 欄位：根據文件內容改寫成口語化的短文或對話，模擬真實聽力情境
 - listeningText 控制在 50-200 字`
-  : ''}${buildCodeSnippetRule()}${buildSingleAnswerRule()}${buildNoFigureReferenceRule()}${bloom.promptSuffix}
+  : ''}${buildCodeSnippetRule()}${buildSingleAnswerRule()}${buildAnswerAliasRule(types)}${buildExistingQuestionsNote(existingStems)}${buildNoFigureReferenceRule()}${bloom.promptSuffix}
 
 若某題(限選擇題 mc、是非題 tf、填空題 fill)的內容適合用圖表輔助理解（流程步驟、兩者比較、時間先後、概念之間的關係），在該題 JSON 加一個 "diagram" 欄位，格式為以下 4 種之一（不適合就完全不要加這個欄位，不是每題都需要圖，大部分題目不需要）：
 - 流程：{"type":"flow","steps":["步驟1","步驟2",...]}（2-6 步）
@@ -498,6 +503,13 @@ ${hasListening ? '單選題（mc）與聽力題（listening）' : '單選題（m
       for (const q of result.questions) {
         Object.assign(q, parseBloomTags(q));
       }
+    }
+
+    // 生成後去重：同批內與現有題目的近似重複移除，數量以 additive 欄位回報
+    if (Array.isArray(result.questions)) {
+      const deduped = dedupeGeneratedQuestions(result.questions, existingStems);
+      result.questions = deduped.questions;
+      result.duplicatesRemoved = deduped.removed.length;
     }
 
     return NextResponse.json(result);

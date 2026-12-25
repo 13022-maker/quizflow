@@ -48,10 +48,11 @@ describe('generate-questions withBloom', () => {
   });
 
   it('withBloom=true：prompt 帶逐題標註規則，回應逐題轉成 bloomLevel / learningObjective / difficulty', async () => {
+    // 三題題幹要不同：同批近似重複會被生成後去重移除（P1），這裡驗的是 Bloom 標註
     geminiReturns([
-      { ...MC, bloom_level: '分析', learning_objective: '能比較光反應與暗反應', difficulty: 4 },
-      { ...MC, bloom_level: '評估', learning_objective: '能判斷實驗設計', difficulty: 9 },
-      { ...MC },
+      { ...MC, question: '比較光反應與暗反應的差異，下列何者正確？', bloom_level: '分析', learning_objective: '能比較光反應與暗反應', difficulty: 4 },
+      { ...MC, question: '判斷這個光合作用實驗設計是否合理，下列何者正確？', bloom_level: '評估', learning_objective: '能判斷實驗設計', difficulty: 9 },
+      { ...MC, question: '光合作用的主要產物是什麼？' },
     ]);
 
     const data = await post({ topic: '光合作用', types: ['mc'], count: 3, withBloom: true });

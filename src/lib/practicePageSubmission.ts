@@ -19,7 +19,8 @@ import { z } from 'zod';
 
 import { aiGuardFields, describeAiSuspicion } from '@/libs/aiSuspicion';
 
-import type { FillBlankPracticeQuestion } from './exportFillBlankPracticePage';
+import { answerMatchesAliases, splitAnswerAliases } from './cloze';
+import { FILL_BLANK_JOINER, type FillBlankPracticeQuestion } from './exportFillBlankPracticePage';
 import type { PracticePageQuestion } from './exportPracticePage';
 
 export const MAX_SUBMISSION_BODY_BYTES = 64 * 1024;
@@ -187,8 +188,13 @@ export function scorePracticePageSubmission(key: PracticePageAnswerKey, answers:
       }
       const typed = a.typed.trim();
       const maxPoints = questionPoints(i, total);
-      // 比對規則跟練習頁內嵌 JS 的 doCheck 一致：trim + 不分大小寫
-      const correct = typed !== '' && typed.toLowerCase() === key.items[i]!.answer.trim().toLowerCase();
+      // 比對規則跟練習頁內嵌 JS 的 doCheck 一致：逐格正規化比對，
+      // 每格正解可含 || 別名（中文||English），任一命中即對
+      const typedParts = typed.split(FILL_BLANK_JOINER);
+      const answerParts = key.items[i]!.answer.split(FILL_BLANK_JOINER);
+      const correct = typed !== ''
+        && typedParts.length === answerParts.length
+        && typedParts.every((part, bi) => answerMatchesAliases(part, splitAnswerAliases(answerParts[bi]!)));
       const penalty = Math.min(1, (key.hintPenaltyPercent / 100) * a.hintUses);
       const raw = correct ? maxPoints * (1 - penalty) : 0;
       sum += raw;

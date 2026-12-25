@@ -265,3 +265,38 @@ describe('formatInvalidQuestionsSummary / countValidationReasons', () => {
     expect(counts).toEqual({ missing_correct_answer: 2, empty_body: 1 });
   });
 });
+
+describe('validateQuestion 別名（P1）', () => {
+  it('cloze 帶 || 別名且空格數一致 → 合格', () => {
+    const reasons = validateQuestion(
+      {
+        type: 'cloze',
+        body: '先進[[就緒佇列||ready queue]]等待[[排程||scheduling]]。',
+        correctAnswers: ['就緒佇列||ready queue', '排程||scheduling'],
+      },
+      { requireShortAnswerKey: true },
+    );
+
+    expect(reasons).toEqual([]);
+  });
+
+  it('cloze 空格只有 ||（別名全空）→ empty_correct_answer', () => {
+    const reasons = validateQuestion(
+      { type: 'cloze', body: '先進[[||]]等待。', correctAnswers: [''] },
+      { requireShortAnswerKey: true },
+    );
+
+    expect(reasons).toContain('empty_correct_answer');
+  });
+
+  it('short_answer 別名清單至少一個非空 → 合格；全空 → 不合格', () => {
+    expect(validateQuestion(
+      { type: 'short_answer', body: 'Q ___', correctAnswers: ['排程', 'scheduling'] },
+      { requireShortAnswerKey: true },
+    )).toEqual([]);
+    expect(validateQuestion(
+      { type: 'short_answer', body: 'Q ___', correctAnswers: ['', ' '] },
+      { requireShortAnswerKey: true },
+    )).toContain('empty_correct_answer');
+  });
+});

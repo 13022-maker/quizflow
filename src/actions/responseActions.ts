@@ -6,7 +6,7 @@ import { revalidatePath } from 'next/cache';
 
 import type { GradeResult } from '@/lib/ai/gradeShortAnswer';
 import { gradeShortAnswer } from '@/lib/ai/gradeShortAnswer';
-import { gradeClozeAnswers } from '@/lib/cloze';
+import { answerMatchesAliases, gradeClozeAnswers } from '@/lib/cloze';
 import { getMultiBlankCount, joinBlankAnswers, numberBlanks } from '@/lib/fillBlank';
 import { applyAiPenalty, detectAiSuspicion } from '@/libs/aiSuspicion';
 import { db } from '@/libs/DB';
@@ -110,8 +110,28 @@ async function submitQuizResponseInner(data: SubmitInput): Promise<SubmitResult 
   // 並行對所有簡答題呼叫 AI 評分（5 題 × 5 秒 序列 = 25 秒；並行 = 5 秒）
   // gradingResults: questionId → GradeResult (成功) / null (Free 不批 或 AI 呼叫炸鍋待批改)
   const gradingResults = new Map<number, GradeResult | null>();
+  // 填空題別名精準命中：correctAnswers 是可接受答案清單（中文／英文／縮寫），
+  // 正規化後任一命中直接滿分、不叫 AI（學生填英文別名不再被判錯）。
+  // 只套用單格填空／簡答；多格填空維持 AI 批改（別名與逐格答案無法對應）。
+  // Free 帳號維持現狀（簡答不計分），不因精準比對改變方案閘門。
+  const exactAliasMatches = new Set<number>();
   if (ownerIsPro) {
-    const shortAnswerQuestions = questions.filter(q => q.type === 'short_answer');
+    for (const q of questions) {
+      if (q.type !== 'short_answer' || getMultiBlankCount(q) > 0) {
+        continue;
+      }
+      const aliases = q.correctAnswers ?? [];
+      const studentAnswer = answers[q.id.toString()];
+      if (aliases.length > 0 && typeof studentAnswer === 'string'
+        && answerMatchesAliases(studentAnswer, aliases)) {
+        exactAliasMatches.add(q.id);
+      }
+    }
+  }
+  if (ownerIsPro) {
+    const shortAnswerQuestions = questions.filter(
+      q => q.type === 'short_answer' && !exactAliasMatches.has(q.id),
+    );
     const settled = await Promise.allSettled(
       shortAnswerQuestions.map(async (q) => {
         const studentAnswer = answers[q.id.toString()];
@@ -122,7 +142,12 @@ async function submitQuizResponseInner(data: SubmitInput): Promise<SubmitResult 
         const grade = await gradeShortAnswer({
           // 多格填空題：題幹空格標上 (1)(2)，對應學生答案「(1) 甲；(2) 乙」的編號
           questionBody: getMultiBlankCount(q) > 0 ? numberBlanks(q.body) : q.body,
-          referenceAnswer: q.referenceAnswer ?? null,
+          // 老師沒填 referenceAnswer 時，用 correctAnswers（別名清單）當 AI 評分依據，
+          // 避免 AI 不知道英文別名也算對；多個別名明說任一即可
+          referenceAnswer: q.referenceAnswer
+            ?? (q.correctAnswers && q.correctAnswers.length > 1
+              ? `以下任一寫法都算對：${q.correctAnswers.join(' / ')}`
+              : q.correctAnswers?.[0] ?? null),
           studentAnswer: studentText,
           maxPoints: q.points,
         });
@@ -158,7 +183,11 @@ async function submitQuizResponseInner(data: SubmitInput): Promise<SubmitResult 
       if (ownerIsPro) {
         totalPoints += question.points;
         const grade = gradingResults.get(question.id);
-        if (grade) {
+        if (exactAliasMatches.has(question.id)) {
+          isCorrect = true;
+          awardedPoints = question.points;
+          aiReason = '與可接受答案相符（精準比對）';
+        } else if (grade) {
           isCorrect = grade.isCorrect;
           awardedPoints = grade.score;
           aiReason = grade.reason;

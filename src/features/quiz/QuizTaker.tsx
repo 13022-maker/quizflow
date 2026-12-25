@@ -97,7 +97,8 @@ function answerToText(question: Question, ids: string[] | null | undefined): str
     ? tfDefaults
     : (question.options ?? []);
   const sep = question.type === 'ranking' ? ' → ' : '、';
-  return ids.map(id => options.find(o => o.id === id)?.text ?? id).join(sep);
+  // 克漏字別名以 || 存同一筆，顯示時換成 / 不要露出語法
+  return ids.map(id => (options.find(o => o.id === id)?.text ?? id).replaceAll('||', ' / ')).join(sep);
 }
 
 // ── 個別題目元件 ─────────────────────────────────────────────────
@@ -341,7 +342,7 @@ function QuestionItem({
                           {question.correctAnswers && question.correctAnswers.length > 0 && (
                             <p className="mt-1 text-amber-700">
                               <span className="font-medium">參考答案：</span>
-                              {question.correctAnswers.join('、')}
+                              {question.correctAnswers.join(' / ')}
                             </p>
                           )}
                         </div>
@@ -530,7 +531,7 @@ function ResultScreen({
         ? studentAns.map(id => opts.find(o => o.id === id)?.text ?? id).join(sep)
         : opts.find(o => o.id === String(studentAns))?.text ?? studentAns ?? '未作答';
       const correctText = showAnswers && q.correctAnswers
-        ? q.correctAnswers.map(id => opts.find(o => o.id === id)?.text ?? id).join(sep)
+        ? q.correctAnswers.map(id => (opts.find(o => o.id === id)?.text ?? id).replaceAll('||', ' / ')).join(sep)
         : '';
       const icon = detail?.isCorrect ? '✅' : detail?.isCorrect === false ? '❌' : '⏳';
       // eslint-disable-next-line ts/no-use-before-define

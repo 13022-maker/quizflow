@@ -41,6 +41,16 @@ describe('buildSingleAnswerRule', () => {
     expect(buildSingleAnswerRule({ explanationField: 'reason' })).toContain('reason 欄位');
   });
 
+  it('要求錯誤選項對應常見迷思、選項長度相近、避免猜題線索（P1）', () => {
+    const rule = buildSingleAnswerRule();
+
+    expect(rule).toContain('常見迷思');
+    expect(rule).toContain('長度與結構要相近');
+    expect(rule).toContain('正解不得是最長');
+    expect(rule).toContain('絕對詞彙');
+    expect(rule).toContain('猜題線索');
+  });
+
   it('輸出格式沒有詳解欄位時（explanationField: null），不可要求 AI 多輸出欄位', () => {
     const rule = buildSingleAnswerRule({ explanationField: null });
 

@@ -8,7 +8,7 @@
  *
  * 注意：這只驗證結構與自洽，不驗證答案本身的學科正確性。
  */
-import { extractClozeAnswers } from '@/lib/cloze';
+import { extractClozeAnswerAliases, splitAnswerAliases } from '@/lib/cloze';
 import { findExplanationKeyConflict } from '@/libs/adaptive/answerKeyCheck';
 
 export type QuestionValidationReason =
@@ -188,15 +188,21 @@ export function validateQuestion(
       add('rank_not_permutation');
     }
   } else if (q.type === 'cloze') {
-    const blanks = extractClozeAnswers(q.body ?? '');
-    if (blanks.length === 0) {
+    // 每格別名清單（[[中文||English]]）；correctAnswers 每格一筆、別名以 || 連接，
+    // 兩邊空格數要一致，且每格至少一個非空別名
+    const blankAliases = extractClozeAnswerAliases(q.body ?? '');
+    if (blankAliases.length === 0) {
       add('cloze_no_blank');
-    } else if (correct.length !== blanks.length) {
+    } else if (correct.length !== blankAliases.length) {
       add('cloze_answer_mismatch');
-    } else if (correct.some(a => !a.trim())) {
+    } else if (
+      blankAliases.some(aliases => aliases.length === 0)
+      || correct.some(entry => splitAnswerAliases(entry).length === 0)
+    ) {
       add('empty_correct_answer');
     }
   } else if (q.type === 'short_answer') {
+    // correctAnswers 是別名清單（填空題中英別名任一命中即對）：至少一個非空
     if (correct.some(a => !a.trim())) {
       add('empty_correct_answer');
     } else if (options.requireShortAnswerKey && correct.length === 0) {

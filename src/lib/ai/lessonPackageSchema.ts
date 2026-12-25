@@ -76,11 +76,14 @@ export const lessonPackageQuestionSchema = baseQuestionSchema.superRefine((q, ct
   }
 
   if (q.type === 'tf' || q.type === 'short' || q.type === 'fill') {
-    // tf 接受 boolean true/false；其餘必須是非空字串。
+    // tf 接受 boolean true/false；short/fill 接受非空字串，
+    // 或別名陣列（中文／英文／縮寫，至少一個非空，匯入後任一命中即對）。
     // tf 字串看不懂（例如亂填）不在這層擋，匯入驗證會逐題跳過並回報。
     const hasAnswer = typeof q.answer === 'boolean'
       ? q.type === 'tf'
-      : typeof q.answer === 'string' && q.answer.trim().length > 0;
+      : Array.isArray(q.answer)
+        ? q.type !== 'tf' && q.answer.some(a => a.trim().length > 0)
+        : typeof q.answer === 'string' && q.answer.trim().length > 0;
     if (!hasAnswer) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

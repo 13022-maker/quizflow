@@ -55,6 +55,8 @@ type GeneratedQuestion = {
 type GeneratedResult = {
   title: string;
   questions: GeneratedQuestion[];
+  // 生成後去重移除的近似重複題數（同批內或與測驗現有題目重複，server additive 欄位）
+  duplicatesRemoved?: number;
 };
 
 type Props = {
@@ -168,7 +170,7 @@ function buildFrameworkPrefix(value: string) {
 }
 
 // ─── Component ────────────────────────────────────────────
-export default function AIQuizModal({ defaultTopic, onImport, onClose, isPro }: Props) {
+export default function AIQuizModal({ quizId, defaultTopic, onImport, onClose, isPro }: Props) {
   // Mode
   const [mode, setMode] = useState<Mode>('text');
 
@@ -460,6 +462,8 @@ export default function AIQuizModal({ defaultTopic, onImport, onClose, isPro }: 
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({
+            // 帶 quizId 讓 server 查現有題幹避重（沒有測驗脈絡時不送）
+            quizId: quizId || undefined,
             topic,
             types,
             count: effectiveCount,
@@ -525,6 +529,9 @@ export default function AIQuizModal({ defaultTopic, onImport, onClose, isPro }: 
           }
         }
 
+        if (quizId) {
+          fd.append('quizId', quizId);
+        }
         fd.append('types', JSON.stringify(types));
         fd.append('count', String(effectiveCount));
         fd.append('difficulty', difficulty);
@@ -598,6 +605,7 @@ export default function AIQuizModal({ defaultTopic, onImport, onClose, isPro }: 
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({
+            quizId: quizId || undefined,
             url: sourceUrl.trim(),
             types,
             count: effectiveCount,
@@ -1452,6 +1460,14 @@ export default function AIQuizModal({ defaultTopic, onImport, onClose, isPro }: 
                 {' '}
                 題，確認後匯入編輯器
               </p>
+              {Boolean(result.duplicatesRemoved) && (
+                <p className="mt-1 text-xs text-amber-700">
+                  已自動移除
+                  {result.duplicatesRemoved}
+                  {' '}
+                  題與已有題目近似重複的題目
+                </p>
+              )}
               {result.questions.some(q => q.bloomLevel) && (
                 <p className="mt-1 text-xs text-indigo-700">
                   認知層級：

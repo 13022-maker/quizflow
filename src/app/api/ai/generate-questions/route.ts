@@ -8,6 +8,7 @@ import { GoogleGenAI } from '@google/genai';
 import { NextResponse } from 'next/server';
 
 import { checkAndIncrementAiUsage } from '@/actions/aiUsageActions';
+import { buildAnswerAliasRule } from '@/lib/ai/answerAliasPrompt';
 import { parseBloomTags, resolveBloomOptions } from '@/lib/ai/bloomTagging';
 import { buildClozeCausalChainNote } from '@/lib/ai/clozeNote';
 import { buildCodeSnippetRule } from '@/lib/ai/codeSnippetPrompt';
@@ -16,6 +17,8 @@ import { buildNoFigureReferenceRule } from '@/lib/ai/figureReferencePrompt';
 import { buildSingleAnswerRule } from '@/lib/ai/singleAnswerPrompt';
 import { canUseClaude, FREE_AI_UNAVAILABLE_MESSAGE } from '@/lib/ai/textModel';
 import { ensureCodeSnippets } from '@/lib/codeBlock';
+import { fetchExistingQuestionStems } from '@/lib/quiz/existingQuestionStems';
+import { buildExistingQuestionsNote, dedupeGeneratedQuestions } from '@/lib/quiz/questionDedup';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -32,10 +35,10 @@ const DIFF_LABELS: Record<string, string> = {
 const TYPE_LABELS: Record<string, string> = {
   mc: '選擇題（4選1，標明正確選項字母）',
   tf: '是非題（答案為「○」或「✕」）',
-  fill: '填空題（用 ___ 標空格，附答案；同一題有多個空格時，answer 依空格順序用「、」分隔，例如「葉綠體、氧氣」）',
+  fill: '填空題（用 ___ 標空格；單一空格 answer 給別名陣列，如 ["就緒佇列", "ready queue"]；同一題有多個空格時，answer 依空格順序用「、」分隔，例如「葉綠體、氧氣」）',
   short: '簡答題（附參考答案）',
   rank: '排序題（提供 3-5 個項目，answer 為依正確順序排列的項目陣列）',
-  cloze: '克漏字題（80-150 字短文，挑 3-5 個關鍵詞彙用 [[詞彙]] 標記挖空，question 欄位放整段含標記的文章，不需要 answer 欄位）',
+  cloze: '克漏字題（80-150 字短文，挑 3-5 個關鍵詞彙用 [[詞彙]] 標記挖空，可帶英文別名 [[詞彙||English]]，question 欄位放整段含標記的文章，不需要 answer 欄位）',
   listening: '聽力題（type 為 "listening"，4選1，額外提供 listeningText 欄位存放要念的口語化對話或短文）',
 };
 
@@ -44,10 +47,10 @@ const TYPE_LABELS: Record<string, string> = {
 const TYPE_EXAMPLES: Record<string, string> = {
   mc: '    { "type": "mc", "question": "題目", "options": ["(A)選項一","(B)選項二","(C)選項三","(D)選項四"], "answer": "A", "explanation": "說明" }',
   tf: '    { "type": "tf", "question": "敘述句題目", "answer": "○", "explanation": "說明" }',
-  fill: '    { "type": "fill", "question": "含 ___ 的題目", "answer": "答案", "explanation": "" }',
+  fill: '    { "type": "fill", "question": "含 ___ 的題目", "answer": ["中文答案", "English alias"], "explanation": "" }',
   short: '    { "type": "short", "question": "簡答題目", "answer": "參考答案", "explanation": "" }',
   rank: '    { "type": "rank", "question": "請依時間先後排列下列事件", "options": ["文藝復興","工業革命","二次大戰","網際網路誕生"], "answer": ["文藝復興","工業革命","二次大戰","網際網路誕生"], "explanation": "說明" }',
-  cloze: '    { "type": "cloze", "question": "光合作用是植物利用[[葉綠素]]吸收[[陽光]]，將二氧化碳和水轉化成養分與氧氣的過程。", "explanation": "說明" }',
+  cloze: '    { "type": "cloze", "question": "光合作用是植物利用[[葉綠素||chlorophyll]]吸收[[陽光||sunlight]]，將二氧化碳和水轉化成養分與氧氣的過程。", "explanation": "說明" }',
   listening: '    { "type": "listening", "question": "根據對話內容，小明最後決定做什麼？", "options": ["(A)去圖書館","(B)回家寫功課","(C)去打球","(D)去吃飯"], "answer": "C", "explanation": "說明", "listeningText": "小華：嘿，小明，等一下要不要一起去打球？\\n小明：好啊！我剛好寫完功課了。" }',
 };
 
@@ -75,6 +78,9 @@ export async function POST(request: Request) {
   if (!topic?.trim()) {
     return NextResponse.json({ error: '請輸入主題或內容' }, { status: 400 });
   }
+
+  // 避重脈絡：前端帶 quizId 時查該測驗現有題幹（驗所有權、fail-open）
+  const existingStems = await fetchExistingQuestionStems(body.quizId, userId);
 
   // 命題框架白名單 + prompt prefix 對應表（key → prefix）
   // 用 key 機制，避免 client 直接傳中文字串到 prompt 形成 injection
@@ -283,7 +289,7 @@ ${typesPrompt}
 ${questionsExample}
   ]
 }
-每種題型各出 ${count} 題，只出勾選的題型，所有文字使用繁體中文。${answerDistNote}${listeningNote}${clozeNote}${diagramNote}${buildCodeSnippetRule()}${buildSingleAnswerRule()}${buildNoFigureReferenceRule()}${bloom.promptSuffix}`;
+每種題型各出 ${count} 題，只出勾選的題型，所有文字使用繁體中文。${answerDistNote}${listeningNote}${clozeNote}${diagramNote}${buildCodeSnippetRule()}${buildSingleAnswerRule()}${buildAnswerAliasRule(selectedTypes)}${buildExistingQuestionsNote(existingStems)}${buildNoFigureReferenceRule()}${bloom.promptSuffix}`;
 
   // 主用 Gemini，過載時 fallback Claude
   let raw: string;
@@ -418,6 +424,13 @@ ${questionsExample}
     for (const q of result.questions) {
       Object.assign(q, parseBloomTags(q));
     }
+  }
+
+  // 生成後去重：同批內與現有題目的近似重複移除，數量以 additive 欄位回報
+  if (Array.isArray(result.questions)) {
+    const deduped = dedupeGeneratedQuestions(result.questions, existingStems);
+    result.questions = deduped.questions;
+    result.duplicatesRemoved = deduped.removed.length;
   }
 
   return NextResponse.json(result);

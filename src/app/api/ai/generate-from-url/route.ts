@@ -16,12 +16,15 @@ import { NextResponse } from 'next/server';
 import { YoutubeTranscript } from 'youtube-transcript';
 
 import { checkAndIncrementAiUsage } from '@/actions/aiUsageActions';
+import { buildAnswerAliasRule } from '@/lib/ai/answerAliasPrompt';
 import { buildCodeSnippetRule } from '@/lib/ai/codeSnippetPrompt';
 import { buildNoFigureReferenceRule } from '@/lib/ai/figureReferencePrompt';
 import { QUIZ_MODEL_OPTIONS } from '@/lib/ai/quizModelOptions';
 import { buildSingleAnswerRule } from '@/lib/ai/singleAnswerPrompt';
 import { canUseClaude, FREE_AI_UNAVAILABLE_MESSAGE } from '@/lib/ai/textModel';
 import { ensureCodeSnippets } from '@/lib/codeBlock';
+import { fetchExistingQuestionStems } from '@/lib/quiz/existingQuestionStems';
+import { buildExistingQuestionsNote, dedupeGeneratedQuestions } from '@/lib/quiz/questionDedup';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -134,10 +137,10 @@ const DIFF_LABELS: Record<string, string> = {
 const TYPE_LABELS: Record<string, string> = {
   mc: '選擇題（4選1，標明正確選項字母）',
   tf: '是非題（答案為「○」或「✕」）',
-  fill: '填空題（用 ___ 標空格，附答案；同一題有多個空格時，answer 依空格順序用「、」分隔，例如「葉綠體、氧氣」）',
+  fill: '填空題（用 ___ 標空格；單一空格 answer 給別名陣列，如 ["就緒佇列", "ready queue"]；同一題有多個空格時，answer 依空格順序用「、」分隔，例如「葉綠體、氧氣」）',
   short: '簡答題（附參考答案）',
   rank: '排序題（提供 3-5 個項目，answer 為依正確順序排列的項目陣列）',
-  cloze: '克漏字題（80-150 字短文，挑 3-5 個關鍵詞彙用 [[詞彙]] 標記挖空，question 欄位放整段含標記的文章，不需要 answer 欄位）',
+  cloze: '克漏字題（80-150 字短文，挑 3-5 個關鍵詞彙用 [[詞彙]] 標記挖空，可帶英文別名 [[詞彙||English]]，question 欄位放整段含標記的文章，不需要 answer 欄位）',
 };
 
 // 過載自動重試
@@ -213,6 +216,8 @@ export async function POST(request: Request) {
   const trimmedText = sourceText.slice(0, 15000);
 
   const diffLabel = DIFF_LABELS[difficulty] || '中等';
+  // 避重脈絡：前端帶 quizId 時查該測驗現有題幹（驗所有權、fail-open）
+  const existingStems = await fetchExistingQuestionStems(body.quizId, userId);
   const typesPrompt = types.map(t => `- ${TYPE_LABELS[t]}，共 ${count} 題`).join('\n');
 
   const prompt = `你是台灣高中的出題專家。以下是從${sourceLabel}擷取的內容，請根據此內容出題。
@@ -236,14 +241,14 @@ ${typesPrompt}
   "questions": [
     { "type": "mc", "question": "題目", "options": ["(A)..","(B)..","(C)..","(D).."], "answer": "A", "explanation": "說明" },
     { "type": "tf", "question": "敘述句題目", "answer": "○", "explanation": "說明" },
-    { "type": "fill", "question": "含 ___ 的題目", "answer": "答案", "explanation": "" },
+    { "type": "fill", "question": "含 ___ 的題目", "answer": ["中文答案", "English alias"], "explanation": "" },
     { "type": "short", "question": "簡答題目", "answer": "參考答案", "explanation": "" },
     { "type": "rank", "question": "請依時間先後排列下列事件", "options": ["事件A","事件B","事件C","事件D"], "answer": ["事件A","事件B","事件C","事件D"], "explanation": "說明" },
-    { "type": "cloze", "question": "光合作用是植物利用[[葉綠素]]吸收[[陽光]]，將二氧化碳和水轉化成養分與氧氣的過程。", "explanation": "說明" }
+    { "type": "cloze", "question": "光合作用是植物利用[[葉綠素||chlorophyll]]吸收[[陽光||sunlight]]，將二氧化碳和水轉化成養分與氧氣的過程。", "explanation": "說明" }
   ]
 }
 每種題型各出 ${count} 題，只出勾選的題型，所有文字使用繁體中文。
-單選題（mc）的正確答案（A/B/C/D）位置務必平均分散在四個字母之間，不要讓多題答案集中在同一個字母（尤其避免全部落在 A 或 C）。${buildCodeSnippetRule()}${buildSingleAnswerRule()}${buildNoFigureReferenceRule()}`;
+單選題（mc）的正確答案（A/B/C/D）位置務必平均分散在四個字母之間，不要讓多題答案集中在同一個字母（尤其避免全部落在 A 或 C）。${buildCodeSnippetRule()}${buildSingleAnswerRule()}${buildAnswerAliasRule(types)}${buildExistingQuestionsNote(existingStems)}${buildNoFigureReferenceRule()}`;
 
   // 成本閘門：只有 Pro 才能用到 Claude（首選或備援都算）
   const allowClaude = await canUseClaude();
@@ -345,6 +350,13 @@ ${typesPrompt}
     const codeCheck = ensureCodeSnippets(result.questions);
     if (codeCheck.repaired || codeCheck.missing.length) {
       console.warn(`[generate-from-url] ${effectiveModel} 程式碼修補 ${codeCheck.repaired} 題,仍缺程式碼題目 index=${JSON.stringify(codeCheck.missing)}`);
+    }
+
+    // 生成後去重：同批內與現有題目的近似重複移除，數量以 additive 欄位回報
+    if (Array.isArray(result.questions)) {
+      const deduped = dedupeGeneratedQuestions(result.questions, existingStems);
+      result.questions = deduped.questions;
+      result.duplicatesRemoved = deduped.removed.length;
     }
 
     return NextResponse.json(result);

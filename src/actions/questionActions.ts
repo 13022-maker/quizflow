@@ -6,7 +6,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 
 import { sanitizeStoredDiagramSvg } from '@/lib/ai/diagramSvg';
-import { extractClozeAnswers } from '@/lib/cloze';
+import { extractClozeAnswerEntries, extractClozeAnswers } from '@/lib/cloze';
 import { db } from '@/libs/DB';
 import { questionSchema, quizSchema } from '@/models/Schema';
 
@@ -85,7 +85,7 @@ export async function createQuestion(quizId: number, data: QuestionInput) {
     audioTranscript: parsed.data.audioTranscript || null,
     options: parsed.data.options ?? null,
     correctAnswers: parsed.data.type === 'cloze'
-      ? extractClozeAnswers(parsed.data.body)
+      ? extractClozeAnswerEntries(parsed.data.body)
       : (parsed.data.correctAnswers ?? null),
     // 只有簡答題才存 referenceAnswer，其他題型強制 null 避免誤存
     referenceAnswer: parsed.data.type === 'short_answer' ? (parsed.data.referenceAnswer || null) : null,
@@ -125,7 +125,7 @@ export async function updateQuestion(id: number, quizId: number, data: QuestionI
       audioTranscript: parsed.data.audioTranscript || null,
       options: parsed.data.options ?? null,
       correctAnswers: parsed.data.type === 'cloze'
-        ? extractClozeAnswers(parsed.data.body)
+        ? extractClozeAnswerEntries(parsed.data.body)
         : (parsed.data.correctAnswers ?? null),
       // 只有簡答題才存 referenceAnswer，切到其他題型時順手清空
       referenceAnswer: parsed.data.type === 'short_answer' ? (parsed.data.referenceAnswer || null) : null,

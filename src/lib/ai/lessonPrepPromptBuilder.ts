@@ -93,7 +93,8 @@ ${quizzesLines}
 - **tf**（是非題）：**不要輸出 options**，系統固定顯示「正確／錯誤」兩個選項，你給的 options 會被忽略；
   answer 只能是 "正確" 或 "錯誤"（也接受 "true"/"false"，但請一律用「正確」/「錯誤」）
 - **short**（簡答）：**不要輸出 options**；answer 直接給參考答案字串（這裡不是 referenceAnswer 欄位，
-  就是這題唯一的正確答案，系統會原字串存起來對照）
+  就是這題唯一的正確答案，系統會原字串存起來對照）；若答案有英文原文或常見縮寫，
+  answer 改給別名陣列（第一個中文、後面英文／縮寫），學生填任一別名都算對
 - **rank**（排序）：options 請直接照「正確順序」排列，跟 answer 保持同序即可（學生作答頁的
   \`QuizTaker.tsx\` 本來就會在呈現時幫每個學生打亂順序，不需要在資料裡刻意打亂；刻意打亂
   options 會誘發 \`src/features/quiz/QuestionForm.tsx\` 一個已知 bug——老師若在編輯器重新儲存
@@ -101,7 +102,8 @@ ${quizzesLines}
   維持「options 跟 answer 同序」是最安全的作法）；
   answer 給「正確順序」的選項文字陣列，文字要跟 options 裡的完全一致
 - **cloze**（克漏字）：question 內文用 [[答案]] 標記要挖空的詞，**不要輸出 answer**（系統會自己從
-  [[ ]] 標記解析出正確答案，你給了也會被忽略）；options 省略
+  [[ ]] 標記解析出正確答案，你給了也會被忽略）；options 省略；空格可帶英文別名
+  [[中文||English]]，學生填任一別名都算對，沒有合適別名只寫 [[中文]]
 - **不使用 "listening"**（需音檔，備課階段不產）
 - **不使用 "multiple_choice" / 複選**（系統目前的匯入邏輯只保證處理單一正解，複選格式不保證匯入正確，
   challenge 難度需要更難的題目時改用 short 或 cloze 頂替）

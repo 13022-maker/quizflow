@@ -1,15 +1,35 @@
 /**
  * 克漏字題（cloze）共用工具：標記語法解析、批改、安全去標記、純規則隨機挑空。
  * 標記語法：[[答案]]，例如「光合作用需要[[陽光]]和[[水]]。」
+ * 別名語法：[[中文||English]]，同一格多個可接受答案用 || 分隔
+ * （用 || 而非單一 |，避免跟程式題的位元 OR 運算子答案衝突）。
  * question.body 直接存含 [[ ]] 標記的原始文章（不額外開欄位），
- * 讓老師編輯時原樣讀回、可重複編輯；correctAnswers 由伺服器端從 body 推導（見 questionActions.ts）。
+ * 讓老師編輯時原樣讀回、可重複編輯；correctAnswers 由伺服器端從 body 推導（見 questionActions.ts），
+ * 每格一筆、別名以 || 連接存同一筆（見 extractClozeAnswerEntries），不改 DB 形狀。
  */
 
 export const CLOZE_BLANK_REGEX = /\[\[([^[\]]+)\]\]/g;
 
+/** 別名分隔符：[[就緒佇列||ready queue]]；correctAnswers 每格也用同一分隔符存 */
+export const ANSWER_ALIAS_SEPARATOR = '||';
+
 export type ClozeSegment =
   | { kind: 'text'; text: string }
-  | { kind: 'blank'; index: number; answer: string };
+  | { kind: 'blank'; index: number; answer: string; aliases: string[] };
+
+/** 把一格的原始標記內容拆成別名清單（去空白、去重複、濾掉空字串） */
+export function splitAnswerAliases(raw: string): string[] {
+  const seen = new Set<string>();
+  const aliases: string[] = [];
+  for (const part of raw.split(ANSWER_ALIAS_SEPARATOR)) {
+    const alias = part.trim();
+    if (alias && !seen.has(alias)) {
+      seen.add(alias);
+      aliases.push(alias);
+    }
+  }
+  return aliases;
+}
 
 /** 把含標記的文章拆成「文字／空格」交錯的 segment 陣列，空格 index 依出現順序遞增 */
 export function parseClozeBody(body: string): ClozeSegment[] {
@@ -22,7 +42,14 @@ export function parseClozeBody(body: string): ClozeSegment[] {
     if (match.index > lastIndex) {
       segments.push({ kind: 'text', text: body.slice(lastIndex, match.index) });
     }
-    segments.push({ kind: 'blank', index: blankIndex, answer: match[1]!.trim() });
+    const aliases = splitAnswerAliases(match[1]!);
+    segments.push({
+      kind: 'blank',
+      index: blankIndex,
+      // answer = 第一個別名（主答案）：提示選項、顯示正解等既有用途行為不變
+      answer: aliases[0] ?? '',
+      aliases,
+    });
     blankIndex += 1;
     lastIndex = match.index + match[0].length;
     match = regex.exec(body);
@@ -33,11 +60,26 @@ export function parseClozeBody(body: string): ClozeSegment[] {
   return segments;
 }
 
-/** 依文章順序回傳每個空格的正確答案 */
+/** 依文章順序回傳每個空格的主答案（別名的第一個） */
 export function extractClozeAnswers(body: string): string[] {
   return parseClozeBody(body)
     .filter((s): s is Extract<ClozeSegment, { kind: 'blank' }> => s.kind === 'blank')
     .map(s => s.answer);
+}
+
+/** 依文章順序回傳每個空格的別名清單 */
+export function extractClozeAnswerAliases(body: string): string[][] {
+  return parseClozeBody(body)
+    .filter((s): s is Extract<ClozeSegment, { kind: 'blank' }> => s.kind === 'blank')
+    .map(s => s.aliases);
+}
+
+/**
+ * correctAnswers 入庫格式：每格一筆，別名以 || 連接。
+ * 批改時 gradeClozeAnswers 再拆回別名逐一比對；無別名的舊題目格式完全相同。
+ */
+export function extractClozeAnswerEntries(body: string): string[] {
+  return extractClozeAnswerAliases(body).map(aliases => aliases.join(ANSWER_ALIAS_SEPARATOR));
 }
 
 export function countClozeBlanks(body: string): number {
@@ -53,8 +95,41 @@ export function stripClozeMarkers(body: string, placeholder: string = CLOZE_PLAC
     .join('');
 }
 
+/**
+ * 填空／克漏字批改前的答案正規化（學生作答與標準答案兩邊都過同一層）：
+ * - NFKC：全形轉半形（Ｒｅａｄｙ → Ready、１２３ → 123、全形空白 → 空白）
+ * - 英文大小寫不敏感、去頭尾空白、連續空白壓成一個
+ * - 去尾隨標點（「正確。」「ready.」）與外層引號（「答案」）
+ * - 純數字千分位逗號去除（1,000 → 1000）；只處理整串就是數字的情況，
+ *   不去除單位（8 與 8GB 是不同答案）、不動小數點與負號
+ */
+export function normalizeAnswerText(v: string): string {
+  let s = v
+    .normalize('NFKC')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[「『"']+/, '')
+    .replace(/[」』"']+$/, '')
+    .replace(/[。．.!！?？、，,；;：:]+$/, '')
+    .trim()
+    .toLocaleLowerCase();
+  if (/^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(s)) {
+    s = s.replace(/,/g, '');
+  }
+  return s;
+}
+
 export function normalizeClozeAnswer(v: string): string {
-  return v.trim().toLocaleLowerCase();
+  return normalizeAnswerText(v);
+}
+
+/** 學生答案是否命中任一可接受答案（別名清單；空答案永遠不命中） */
+export function answerMatchesAliases(studentAnswer: string, aliases: readonly string[]): boolean {
+  const given = normalizeAnswerText(studentAnswer);
+  if (!given) {
+    return false;
+  }
+  return aliases.some(alias => normalizeAnswerText(alias) === given);
 }
 
 export type ClozeGradeResult = {
@@ -66,7 +141,9 @@ export type ClozeGradeResult = {
 };
 
 /**
- * 逐格比對：trim + 大小寫不敏感的精準字串比對，不叫 AI。
+ * 逐格比對：正規化（全半形／大小寫／空白／尾隨標點）後與該格任一別名精準比對，不叫 AI。
+ * correctAnswers 每格一筆，別名以 || 連接（見 extractClozeAnswerEntries）；
+ * 無別名的舊題目每格就是單一答案，行為不變。
  * hintedIndices：用過「💡 提示」的空格 index（見 pickClozeHintOptions），
  * 這些格子即使答對，對 awardedRatio 的貢獻也只算 0.5（不是 1），答錯仍是 0。
  */
@@ -79,7 +156,7 @@ export function gradeClozeAnswers(
   const totalBlanks = correctAnswers.length;
   const perBlank = correctAnswers.map((correct, i) => {
     const given = studentAnswers?.[i];
-    return given !== undefined && normalizeClozeAnswer(given) === normalizeClozeAnswer(correct);
+    return given !== undefined && answerMatchesAliases(given, splitAnswerAliases(correct));
   });
   const correctCount = perBlank.filter(Boolean).length;
   const totalRatio = perBlank.reduce(
@@ -113,20 +190,29 @@ export function pickClozeHintOptions(
   blankIndex: number,
   passageBody?: string,
 ): string[] | null {
-  const correct = correctAnswers[blankIndex];
-  if (correct === undefined) {
+  const correctEntry = correctAnswers[blankIndex];
+  if (correctEntry === undefined) {
     return null;
   }
-  const normalizedCorrect = normalizeClozeAnswer(correct);
+  // 每格可能含 || 別名：提示選項只顯示主答案，幹擾項也不能是任何一格的任一別名
+  // （否則學生選了別名寫法卻被提示判定錯誤）
+  const correct = splitAnswerAliases(correctEntry)[0] ?? '';
+  const targetAliasesNormalized = new Set(
+    splitAnswerAliases(correctEntry).map(normalizeClozeAnswer),
+  );
+  const allAliasesNormalized = new Set(
+    correctAnswers.flatMap(entry => splitAnswerAliases(entry).map(normalizeClozeAnswer)),
+  );
 
   let distractorPool = Array.from(new Set(
     correctAnswers
       .filter((_, i) => i !== blankIndex)
-      .filter(ans => normalizeClozeAnswer(ans) !== normalizedCorrect),
+      .map(entry => splitAnswerAliases(entry)[0] ?? '')
+      .filter(ans => ans && !targetAliasesNormalized.has(normalizeClozeAnswer(ans))),
   ));
 
   if (distractorPool.length < 2 && passageBody) {
-    const usedAnswers = new Set(correctAnswers.map(normalizeClozeAnswer));
+    const usedAnswers = allAliasesNormalized;
     const textCandidates = parseClozeBody(passageBody)
       .filter((s): s is Extract<ClozeSegment, { kind: 'text' }> => s.kind === 'text')
       .flatMap(s => findClozeCandidates(s.text));
@@ -190,7 +276,8 @@ export function applyRandomClozeBlanks(body: string, count: number): string {
   return segments
     .map((seg) => {
       if (seg.kind === 'blank') {
-        return `[[${seg.answer}]]`;
+        // 保留 || 別名，不要在隨機挑空重組時把別名洗掉
+        return `[[${seg.aliases.join(ANSWER_ALIAS_SEPARATOR)}]]`;
       }
       return seg.text
         .split(TOKEN_SPLIT)
