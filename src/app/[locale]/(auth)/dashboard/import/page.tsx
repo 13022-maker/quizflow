@@ -12,6 +12,7 @@ import {
   type LessonPrepQuestionType,
   type LessonPrepStageConfig,
 } from '@/lib/ai/lessonPrepPromptBuilder';
+import { QUESTION_VALIDATION_MESSAGES } from '@/lib/quiz/questionValidation';
 
 const ALL_TYPES: LessonPrepQuestionType[] = ['mc', 'tf', 'short', 'rank', 'cloze'];
 
@@ -220,6 +221,32 @@ export default function ImportLessonPackagePage() {
             {' '}
             份測驗 + 1 個單字卡集。
           </div>
+
+          {result.skipped.length > 0 && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+              <p className="font-medium">
+                有
+                {' '}
+                {result.skipped.length}
+                {' '}
+                題未通過檢查、沒有匯入（避免錯誤正解害學生被扣分）。測驗是草稿狀態，請補題後再發布：
+              </p>
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                {result.skipped.map(s => (
+                  <li key={`${s.quizTitle}-${s.questionNumber}`}>
+                    {s.quizTitle}
+                    {' '}
+                    第
+                    {' '}
+                    {s.questionNumber}
+                    {' '}
+                    題：
+                    {s.reasons.map(r => QUESTION_VALIDATION_MESSAGES[r]).join('、')}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <div>
             <h2 className="mb-2 text-sm font-semibold">測驗</h2>

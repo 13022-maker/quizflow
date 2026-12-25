@@ -8,6 +8,11 @@ import { revalidatePath } from 'next/cache';
 import { checkAndIncrementAiUsage } from '@/actions/aiUsageActions';
 import { formatLessonPackageErrors, lessonPackageSchema } from '@/lib/ai/lessonPackageSchema';
 import { buildQuestionInsertRows } from '@/lib/quiz/questionRows';
+import {
+  countValidationReasons,
+  partitionValidQuestions,
+  type QuestionValidationReason,
+} from '@/lib/quiz/questionValidation';
 import { db } from '@/libs/DB';
 import { isProOrAbove } from '@/libs/Plan';
 import { questionSchema, quizSchema, vocabCardSchema, vocabSetSchema } from '@/models/Schema';
@@ -45,6 +50,8 @@ export type ImportLessonPackageResult =
     vocabSetId: number;
     vocabTitle: string;
     teacherNotes: { flow?: string; misconceptions?: string[]; afterClass?: string };
+    /** 未通過逐題驗證、沒有匯入的題目（測驗以 draft 建立，老師補題後再發布） */
+    skipped: { quizTitle: string; questionNumber: number; reasons: QuestionValidationReason[] }[];
   }
   | { error: string; detail?: { path: string; message: string }[] };
 
@@ -88,6 +95,7 @@ export async function importLessonPackage(rawJson: string): Promise<ImportLesson
   try {
     created = await db.transaction(async (tx) => {
       const createdQuizzes: { id: number; title: string }[] = [];
+      const skipped: { quizTitle: string; questionNumber: number; reasons: QuestionValidationReason[] }[] = [];
 
       for (let i = 0; i < pkg.quizzes.length; i++) {
         const quizEntry = pkg.quizzes[i]!;
@@ -101,6 +109,8 @@ export async function importLessonPackage(rawJson: string): Promise<ImportLesson
             accessCode: codes.accessCode,
             roomCode: codes.roomCode,
             quizMode: 'standard',
+            // 明確以草稿建立：含不合格題目時老師先補題，發布閘門會再檢查一次
+            status: 'draft',
           })
           .returning();
 
@@ -109,7 +119,19 @@ export async function importLessonPackage(rawJson: string): Promise<ImportLesson
         }
 
         const rows = buildQuestionInsertRows(quizEntry.questions, insertedQuiz.id, 1);
-        await tx.insert(questionSchema).values(rows);
+        // 逐題驗證：不合格題目不入庫，收集起來回報老師（題號＋原因）
+        const { valid, invalid } = partitionValidQuestions(rows, { requireShortAnswerKey: true });
+        for (const item of invalid) {
+          skipped.push({
+            quizTitle: quizEntry.title,
+            questionNumber: item.questionNumber,
+            reasons: item.reasons,
+          });
+        }
+        if (valid.length > 0) {
+          const validRows = valid.map((row, i) => ({ ...row, position: i + 1 }));
+          await tx.insert(questionSchema).values(validRows);
+        }
 
         createdQuizzes.push({ id: insertedQuiz.id, title: insertedQuiz.title });
       }
@@ -142,11 +164,22 @@ export async function importLessonPackage(rawJson: string): Promise<ImportLesson
         quizzes: createdQuizzes,
         vocabSetId: insertedVocabSet.id,
         vocabTitle: insertedVocabSet.title,
+        skipped,
       };
     });
   } catch (err) {
     console.error('[importLessonPackage] transaction failed', err);
     return { error: '匯入失敗，請重試' };
+  }
+
+  if (created.skipped.length > 0) {
+    // 只記原因代碼與數量，不記題目內容
+    console.warn(JSON.stringify({
+      event: 'question_import_validation_failed',
+      source: 'lessonPackage',
+      invalidCount: created.skipped.length,
+      reasonCounts: countValidationReasons(created.skipped),
+    }));
   }
 
   revalidatePath('/dashboard/quizzes');

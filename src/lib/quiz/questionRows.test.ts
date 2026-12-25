@@ -1,5 +1,6 @@
-// 涵蓋 mc/tf/short/fill/rank/cloze/listening 七種 type 的轉換規則
-// 對齊既有 src/app/api/quizzes/[id]/questions/route.ts:98-169 的行為，抽出後不能變
+// 涵蓋 mc/tf/short/fill/rank/cloze/listening 七種 type 的轉換規則與答案正規化。
+// P0 正確性修正：答案格式容忍（(A)、A. 甲、對、正確。、boolean…），
+// 對應不了就留空正解交給 questionValidation 攔下，不再偽造正解。
 import { describe, expect, it } from 'vitest';
 
 import { buildQuestionInsertRows, type GeneratedQuestion } from './questionRows';
@@ -60,7 +61,7 @@ describe('buildQuestionInsertRows', () => {
     expect(rows[0]!.type).toBe('true_false');
   });
 
-  it('tf：answer 不是任何一種「真」的表示法時，視為 false', () => {
+  it('tf：answer 為「錯誤」時 correctAnswers 為 tf-false', () => {
     const rows = buildQuestionInsertRows(
       [{ type: 'tf', question: 'Q', answer: '錯誤' }],
       1,
@@ -68,6 +69,16 @@ describe('buildQuestionInsertRows', () => {
     );
 
     expect(rows[0]!.correctAnswers).toEqual(['tf-false']);
+  });
+
+  it('tf：看不懂的 answer 不預設成錯誤，留空正解交給驗證器攔下', () => {
+    const rows = buildQuestionInsertRows(
+      [{ type: 'tf', question: 'Q', answer: '不知道' }],
+      1,
+      1,
+    );
+
+    expect(rows[0]!.correctAnswers).toBeNull();
   });
 
   it('short：answer 字串直接存進 correctAnswers 單一元素陣列', () => {
@@ -102,7 +113,7 @@ describe('buildQuestionInsertRows', () => {
     expect(rows[0]!.correctAnswers).toEqual(['b', 'a', 'c']);
   });
 
-  it('rank：answer 對映失敗（長度不符）時 fallback 回 options 原順序', () => {
+  it('rank：answer 對映失敗時不偽造正解（不再 fallback 回 options 原順序）', () => {
     const rows = buildQuestionInsertRows(
       [{
         type: 'rank',
@@ -114,7 +125,8 @@ describe('buildQuestionInsertRows', () => {
       1,
     );
 
-    expect(rows[0]!.correctAnswers).toEqual(['a', 'b', 'c']);
+    // 只剩對映成功的「甲」，長度不符會被驗證器以 rank_not_permutation 攔下
+    expect(rows[0]!.correctAnswers).toEqual(['a']);
   });
 
   it('cloze：correctAnswers 從 [[ ]] 標記依序解析，不看 answer 欄位', () => {
@@ -129,14 +141,14 @@ describe('buildQuestionInsertRows', () => {
     expect(rows[0]!.body).toBe('光合作用需要[[陽光]]和[[水]]。');
   });
 
-  it('cloze：完全沒有 [[ ]] 標記時退回 short_answer，避免建出空白克漏字題', () => {
+  it('cloze：完全沒有 [[ ]] 標記時保留 cloze 型別且正解空白，交給驗證器攔下', () => {
     const rows = buildQuestionInsertRows(
       [{ type: 'cloze', question: '這句話沒有標記', answer: 'x' }],
       1,
       1,
     );
 
-    expect(rows[0]!.type).toBe('short_answer');
+    expect(rows[0]!.type).toBe('cloze');
     expect(rows[0]!.correctAnswers).toBeNull();
   });
 
@@ -196,5 +208,100 @@ describe('buildQuestionInsertRows', () => {
     );
 
     expect(rows.map(r => r.bloomLevel)).toEqual(['創造', null, null]);
+  });
+});
+
+// DeepTutor 借鏡文件表格的 regression cases：
+// 舊版這些格式會存進空白或錯誤正解，P0 後必須正確對應或留空待驗證攔下。
+describe('答案格式正規化（文件表格 regression）', () => {
+  const mcOptions = ['甲', '乙', '丙', '丁'];
+
+  it.each([
+    ['(A)', 'a'],
+    ['（Ａ）', 'a'],
+    ['A.', 'a'],
+    ['A)', 'a'],
+    ['A、', 'a'],
+    ['A. 甲', 'a'],
+    ['(B) 乙', 'b'],
+    ['b', 'b'],
+    ['丙', 'c'],
+    [' 丙 ', 'c'],
+  ])('mc：answer「%s」對應到選項 %s', (answer, expectedId) => {
+    const rows = buildQuestionInsertRows(
+      [{ type: 'mc', question: 'Q', options: mcOptions, answer }],
+      1,
+      1,
+    );
+
+    expect(rows[0]!.correctAnswers).toEqual([expectedId]);
+  });
+
+  it('mc：字母與後面文字矛盾（A. 乙）不猜，留空正解', () => {
+    const rows = buildQuestionInsertRows(
+      [{ type: 'mc', question: 'Q', options: mcOptions, answer: 'A. 乙' }],
+      1,
+      1,
+    );
+
+    expect(rows[0]!.correctAnswers).toBeNull();
+  });
+
+  it('mc：純文字選項以字母開頭（Apple）不被誤認成 A 標籤', () => {
+    const rows = buildQuestionInsertRows(
+      [{ type: 'mc', question: 'Q', options: ['Banana', 'Apple'], answer: 'Apple' }],
+      1,
+      1,
+    );
+
+    expect(rows[0]!.correctAnswers).toEqual(['b']);
+  });
+
+  it.each([
+    ['對', 'tf-true'],
+    ['正確。', 'tf-true'],
+    ['○', 'tf-true'],
+    ['O', 'tf-true'],
+    ['true', 'tf-true'],
+    [true, 'tf-true'],
+    ['錯', 'tf-false'],
+    ['錯誤。', 'tf-false'],
+    ['✕', 'tf-false'],
+    ['X', 'tf-false'],
+    ['false', 'tf-false'],
+    [false, 'tf-false'],
+  ])('tf：answer「%s」正規化為 %s', (answer, expectedId) => {
+    const rows = buildQuestionInsertRows(
+      [{ type: 'tf', question: 'Q', answer }],
+      1,
+      1,
+    );
+
+    expect(rows[0]!.correctAnswers).toEqual([expectedId]);
+  });
+
+  it('rank：answer 項目帶標籤與空白也能對映', () => {
+    const rows = buildQuestionInsertRows(
+      [{
+        type: 'rank',
+        question: 'Q',
+        options: ['甲', '乙', '丙'],
+        answer: ['(B) 乙', ' 丙 ', 'A. 甲'],
+      }],
+      1,
+      1,
+    );
+
+    expect(rows[0]!.correctAnswers).toEqual(['b', 'c', 'a']);
+  });
+
+  it('fill：answer 只有空白視為沒給答案', () => {
+    const rows = buildQuestionInsertRows(
+      [{ type: 'fill', question: 'Q', answer: '   ' }],
+      1,
+      1,
+    );
+
+    expect(rows[0]!.correctAnswers).toBeNull();
   });
 });

@@ -1,6 +1,12 @@
 // 「AI 題型 → question 表欄位」的轉換規則。
 // 原本寫死在 src/app/api/quizzes/[id]/questions/route.ts 裡，
 // 抽出來讓「單一測驗匯入」跟「備課包批次匯入」共用同一套規則，不要維護兩份。
+//
+// 答案正規化原則：AI 回傳的答案格式五花八門（「(A)」、「A. 甲」、「對」、
+// 「正確。」、boolean true…），能在程式端確定對應的就直接對應，
+// 對應不了的就留空正解，交給 questionValidation 驗證器攔下回報老師，
+// 絕不偽造正解（舊版 rank 對不上會拿選項原順序當正解、tf 看不懂一律當錯誤，
+// 都會讓學生被錯誤的答案鍵扣分）。
 import { type BloomLevel, normalizeBloomLevel } from '@/lib/ai/bloomTagging';
 import { sanitizeStoredDiagramSvg } from '@/lib/ai/diagramSvg';
 import { stripOptionLabel } from '@/lib/ai/optionText';
@@ -14,8 +20,9 @@ export type GeneratedQuestion = {
   question: string;
   options?: string[];
   // optional：cloze 題型不需要 answer（正解從 body 的 [[ ]] 標記解析），
-  // 跟 src/lib/ai/lessonPackageSchema.ts 的 Zod schema 型別保持一致
-  answer?: string | string[];
+  // 跟 src/lib/ai/lessonPackageSchema.ts 的 Zod schema 型別保持一致。
+  // boolean：是非題 AI 偶爾直接回 true/false 布林值，runtime 要能接住。
+  answer?: string | string[] | boolean;
   explanation?: string;
   listeningText?: string; // 聽力題要念的口語化文字
   audioUrl?: string; // 聽力題已生成的音檔 URL
@@ -38,9 +45,93 @@ export const DB_TYPE_MAP: Record<FileQuestionType, string> = {
   cloze: 'cloze',
 };
 
+/** 選項／答案文字比對前的正規化：全形轉半形、去頭尾與多重空白、去字母標籤 */
+function normalizeMatchText(text: string): string {
+  return stripOptionLabel(text.normalize('NFKC'))
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[。．.!！?？]+$/, '')
+    .toLowerCase();
+}
+
+/**
+ * 把 AI 回傳的選擇題答案對應到選項 id，對應不了回傳 null。
+ * 接受格式：「A」、「a」、「(A)」、「（Ａ）」、「A.」、「A)」、「A、」、
+ * 「A. 甲」（字母＋選項文字）、純選項文字。
+ * 字母與後面文字互相矛盾時（例如「A. 乙」但 A 選項是甲、乙是 B 選項）
+ * 回傳 null 交給驗證器攔下，不猜哪個才對。
+ */
+export function matchChoiceAnswerId(
+  answer: unknown,
+  options: { id: string; text: string }[],
+): string | null {
+  if (typeof answer !== 'string') {
+    return null;
+  }
+  const raw = answer.normalize('NFKC').trim();
+  if (!raw) {
+    return null;
+  }
+
+  // 先試純文字比對（選項文字本身剛好是單一字母等情況也涵蓋）
+  const byText = options.find(o => normalizeMatchText(o.text) === normalizeMatchText(raw));
+  // 「(A)」/「A. 甲」/「A」等帶字母標籤的格式。
+  // 字母後必須有標點、括號或直接結束，避免把「Apple」這種純文字選項誤認成 A 標籤。
+  const labelMatch = /^(?:\(\s*([a-z])\s*\)|([a-z])\s*[.、)）:：]|([a-z])\s*$)/i.exec(raw);
+  const letter = (labelMatch?.[1] ?? labelMatch?.[2] ?? labelMatch?.[3])?.toLowerCase();
+  const rest = labelMatch ? raw.slice(labelMatch[0].length).trim() : '';
+  const byLetter = letter ? options.find(o => o.id === letter) : undefined;
+
+  if (byLetter && !rest) {
+    return byLetter.id;
+  }
+  if (byLetter && rest) {
+    // 字母後面還帶文字：兩者必須指向同一個選項才算數
+    if (normalizeMatchText(byLetter.text) === normalizeMatchText(rest)) {
+      return byLetter.id;
+    }
+    return null;
+  }
+  return byText?.id ?? null;
+}
+
+const TF_TRUE_VALUES = new Set(['對', '正確', '是', '○', '◯', 'o', '✓', '✔', 'true', 't']);
+const TF_FALSE_VALUES = new Set(['錯', '錯誤', '否', '✕', '✗', '×', 'x', 'false', 'f']);
+
+/**
+ * 把 AI 回傳的是非題答案正規化成 'tf-true' / 'tf-false'，看不懂回傳 null。
+ * 接受：boolean、對／錯、正確／錯誤（含「正確。」等尾隨標點）、○／✕、
+ * O／X、true／false 字串。看不懂絕不預設成「錯誤」。
+ */
+export function normalizeTrueFalseAnswer(answer: unknown): 'tf-true' | 'tf-false' | null {
+  if (typeof answer === 'boolean') {
+    return answer ? 'tf-true' : 'tf-false';
+  }
+  if (typeof answer !== 'string') {
+    return null;
+  }
+  const normalized = answer
+    .normalize('NFKC')
+    .trim()
+    .replace(/^[（(]\s*/, '')
+    .replace(/\s*[)）]$/, '')
+    .replace(/[。．.!！?？、，,；;：:]+$/, '')
+    .trim()
+    .toLowerCase();
+  if (TF_TRUE_VALUES.has(normalized)) {
+    return 'tf-true';
+  }
+  if (TF_FALSE_VALUES.has(normalized)) {
+    return 'tf-false';
+  }
+  return null;
+}
+
 /**
  * 把 AI 產生的題目陣列轉成可直接 `db.insert(questionSchema).values(rows)` 的列陣列。
  * position 從 startPosition 開始，逐題遞增（呼叫端負責算好新測驗該從幾號開始接）。
+ * 注意：本函式只做格式轉換與正規化，不保證每列都合格；
+ * 插入前必須先過 questionValidation 的 partitionValidQuestions。
  */
 export function buildQuestionInsertRows(
   questions: GeneratedQuestion[],
@@ -50,56 +141,41 @@ export function buildQuestionInsertRows(
   let position = startPosition;
 
   return questions.map((q) => {
-    let type = (DB_TYPE_MAP[q.type] ?? 'short_answer') as QuestionInsertRow['type'];
+    const type = (DB_TYPE_MAP[q.type] ?? 'short_answer') as QuestionInsertRow['type'];
     let options: { id: string; text: string }[] | null = null;
     let correctAnswers: string[] = [];
 
     if (q.type === 'cloze') {
-      // 克漏字題：body 直接是 AI 回傳含 [[詞彙]] 標記的文章，答案從標記反推
-      correctAnswers = extractClozeAnswers(q.question);
-      // 防呆：AI 沒標記任何空格就退回簡答題，避免建出空白克漏字題
-      if (correctAnswers.length === 0) {
-        type = 'short_answer' as QuestionInsertRow['type'];
-      }
-    } else if ((q.type === 'mc' || q.type === 'listening') && q.options?.length) {
-      // 選擇題：將 string[] 轉成 { id, text }[]
-      options = q.options.map((text, i) => ({
+      // 克漏字題：body 直接是 AI 回傳含 [[詞彙]] 標記的文章，答案從標記反推。
+      // 沒標記就留空正解讓驗證器攔下，不再靜默退回簡答題。
+      correctAnswers = extractClozeAnswers(q.question ?? '');
+    } else if (q.type === 'mc' || q.type === 'listening' || q.type === 'rank') {
+      options = (q.options ?? []).map((text, i) => ({
         id: String.fromCharCode(97 + i), // a, b, c, d
-        text: stripOptionLabel(text),
+        text: stripOptionLabel(typeof text === 'string' ? text : ''),
       }));
-      // answer 可能是 "A"/"B" 大寫字母，或選項文字本身
-      const ansStr = typeof q.answer === 'string' ? q.answer : '';
-      const answerKey = ansStr.trim().toLowerCase();
-      const byLetter = options.find(o => o.id === answerKey);
-      const byText = options.find(o => o.text === stripOptionLabel(ansStr));
-      const matched = byLetter ?? byText;
-      correctAnswers = matched ? [matched.id] : [];
-    } else if (q.type === 'rank' && q.options?.length) {
-      // 排序題：每個選項配 id，correctAnswers 為依 q.answer 文字順序對映的 id 陣列
-      options = q.options.map((text, i) => ({
-        id: String.fromCharCode(97 + i),
-        text: stripOptionLabel(text),
-      }));
-      const answerArr = Array.isArray(q.answer) ? q.answer : [];
-      correctAnswers = answerArr
-        .map(ansText => options!.find(o => o.text === stripOptionLabel(ansText))?.id)
-        .filter((id): id is string => Boolean(id));
-      // AI 幻覺保險：若對映失敗，回退到輸入順序當正解
-      if (correctAnswers.length !== options.length) {
-        correctAnswers = options.map(o => o.id);
+      if (q.type === 'rank') {
+        // 排序題：answer 陣列逐項對映（文字或「(A)甲」等格式皆可）。
+        // 對映失敗的項目直接略過，長度不符會被驗證器以 rank_not_permutation 攔下，
+        // 不再 fallback 成選項原順序偽造正解。
+        const answerArr = Array.isArray(q.answer) ? q.answer : [];
+        correctAnswers = answerArr
+          .map(ansText => matchChoiceAnswerId(ansText, options!))
+          .filter((id): id is string => Boolean(id));
+      } else {
+        const matchedId = matchChoiceAnswerId(q.answer, options);
+        correctAnswers = matchedId ? [matchedId] : [];
       }
     } else if (q.type === 'tf') {
-      // 是非題：將 AI 回傳的 ○/✕ 轉換為標準選項 ID
       options = [
         { id: 'tf-true', text: '正確' },
         { id: 'tf-false', text: '錯誤' },
       ];
-      const ansStr = typeof q.answer === 'string' ? q.answer.trim() : '';
-      const isTrue = ansStr === '○' || ansStr === 'O' || ansStr.toLowerCase() === 'true' || ansStr === '正確';
-      correctAnswers = [isTrue ? 'tf-true' : 'tf-false'];
+      const normalized = normalizeTrueFalseAnswer(q.answer);
+      correctAnswers = normalized ? [normalized] : [];
     } else {
-      // 填空 / 簡答：直接存 answer 字串
-      const ansStr = typeof q.answer === 'string' ? q.answer : '';
+      // 填空 / 簡答：直接存 answer 字串（去頭尾空白；空白視為沒給答案）
+      const ansStr = typeof q.answer === 'string' ? q.answer.trim() : '';
       correctAnswers = ansStr ? [ansStr] : [];
     }
 

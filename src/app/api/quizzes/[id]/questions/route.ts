@@ -4,6 +4,11 @@ import { revalidatePath } from 'next/cache';
 import { NextResponse } from 'next/server';
 
 import { buildQuestionInsertRows, type GeneratedQuestion } from '@/lib/quiz/questionRows';
+import {
+  countValidationReasons,
+  formatInvalidQuestionsSummary,
+  partitionValidQuestions,
+} from '@/lib/quiz/questionValidation';
 import { db } from '@/libs/DB';
 import { questionSchema, quizSchema } from '@/models/Schema';
 
@@ -66,12 +71,40 @@ export async function POST(
 
   const rows = buildQuestionInsertRows(questions, quizId, nextPosition);
 
+  // 逐題驗證：不合格的題目（正解空白／對不上選項／詳解矛盾等）不入庫，
+  // 回報 skipped 清單讓老師知道哪幾題被擋下、為什麼，避免錯誤答案鍵害學生被扣分。
+  const { valid, invalid } = partitionValidQuestions(rows, { requireShortAnswerKey: true });
+  if (invalid.length > 0) {
+    // 只記原因代碼與數量，不記題目內容
+    console.warn(JSON.stringify({
+      event: 'question_import_validation_failed',
+      source: 'api/quizzes/questions',
+      total: rows.length,
+      invalidCount: invalid.length,
+      reasonCounts: countValidationReasons(invalid),
+    }));
+  }
+
+  if (valid.length === 0) {
+    return NextResponse.json(
+      {
+        error: `匯入的題目全部未通過檢查，沒有題目被匯入。${formatInvalidQuestionsSummary(invalid)}`,
+        count: 0,
+        skipped: invalid,
+      },
+      { status: 422 },
+    );
+  }
+
+  // 被擋下的題目會留下 position 空號，重新編號讓合格題連續接在現有題目後
+  const validRows = valid.map((row, i) => ({ ...row, position: nextPosition + i }));
+
   // 一次批次插入，減少 DB round-trip
-  await db.insert(questionSchema).values(rows);
+  await db.insert(questionSchema).values(validRows);
 
   // 必須 revalidate，否則編輯頁 server component 即使 router.refresh()
   // 也可能拿到快取中的舊題目列表，前端顯示「題目 (0)」
   revalidatePath(`/dashboard/quizzes/${quizId}/edit`);
 
-  return NextResponse.json({ count: rows.length });
+  return NextResponse.json({ count: validRows.length, skipped: invalid });
 }

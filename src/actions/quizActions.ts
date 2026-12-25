@@ -7,12 +7,49 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 
+import {
+  countValidationReasons,
+  formatInvalidQuestionsSummary,
+  getPublishBlockers,
+} from '@/lib/quiz/questionValidation';
 import { ensureUniqueSlug, generateSlug } from '@/lib/slug';
 import { db } from '@/libs/DB';
 import { insertDuplicatedQuiz, loadSourceQuiz } from '@/libs/fork-dao';
 import { getDailyQuizQuota } from '@/libs/quizQuota-dao';
 import { recordStreakActivity } from '@/libs/streak';
-import { quizSchema } from '@/models/Schema';
+import { questionSchema, quizSchema } from '@/models/Schema';
+
+/**
+ * 發布閘門：切到 published 前逐題驗證 DB 現有題目。
+ * 有不合格題（正解空白／對不上選項／詳解矛盾等）就回傳錯誤訊息擋下，
+ * 避免錯誤答案鍵上線害學生被扣分。可以發布時回傳 null。
+ */
+async function getPublishGateError(quizId: number): Promise<string | null> {
+  const questions = await db
+    .select({
+      type: questionSchema.type,
+      body: questionSchema.body,
+      options: questionSchema.options,
+      correctAnswers: questionSchema.correctAnswers,
+      explanation: questionSchema.explanation,
+      referenceAnswer: questionSchema.referenceAnswer,
+    })
+    .from(questionSchema)
+    .where(eq(questionSchema.quizId, quizId))
+    .orderBy(questionSchema.position);
+
+  const blockers = getPublishBlockers(questions);
+  if (blockers.length === 0) {
+    return null;
+  }
+  // 只記原因代碼與數量，不記題目內容
+  console.warn(JSON.stringify({
+    event: 'quiz_publish_blocked',
+    invalidCount: blockers.length,
+    reasonCounts: countValidationReasons(blockers),
+  }));
+  return `無法發布：有題目未通過檢查，請先修正。${formatInvalidQuestionsSummary(blockers)}`;
+}
 
 // 生成 6 碼大寫英數房間碼（A-Z, 0-9）
 function generateRoomCode(): string {
@@ -132,10 +169,25 @@ export async function duplicateQuiz(quizId: number) {
 export async function updateQuiz(
   id: number,
   data: { title: string; description?: string; status: 'draft' | 'published' | 'closed' },
-) {
+): Promise<{ error: string } | undefined> {
   const { userId } = await auth();
   if (!userId) {
     throw new Error('Unauthorized');
+  }
+
+  // 發布閘門：只有「切換到 published」時檢查；已發布測驗改標題不擋
+  if (data.status === 'published') {
+    const [current] = await db
+      .select({ status: quizSchema.status })
+      .from(quizSchema)
+      .where(and(eq(quizSchema.id, id), eq(quizSchema.ownerId, userId)))
+      .limit(1);
+    if (current && current.status !== 'published') {
+      const gateError = await getPublishGateError(id);
+      if (gateError) {
+        return { error: gateError };
+      }
+    }
   }
 
   await db
@@ -145,6 +197,7 @@ export async function updateQuiz(
 
   revalidatePath(`/dashboard/quizzes/${id}/edit`);
   revalidatePath('/dashboard/quizzes');
+  return undefined;
 }
 
 // 更新測驗的防作弊與顯示設定
@@ -272,13 +325,21 @@ export async function setQuizStatus(input: {
 
   // 先驗 ownership，避免 update 0 row 沒回饋
   const [own] = await db
-    .select({ id: quizSchema.id })
+    .select({ id: quizSchema.id, status: quizSchema.status })
     .from(quizSchema)
     .where(and(eq(quizSchema.id, input.quizId), eq(quizSchema.ownerId, userId)))
     .limit(1);
 
   if (!own) {
     return { error: '找不到測驗或無權限' as const };
+  }
+
+  // 發布閘門：切換到 published 前逐題驗證，ShareModal 會顯示 error 訊息
+  if (input.status === 'published' && own.status !== 'published') {
+    const gateError = await getPublishGateError(input.quizId);
+    if (gateError) {
+      return { error: gateError };
+    }
   }
 
   await db

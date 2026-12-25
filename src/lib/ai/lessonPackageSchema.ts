@@ -4,6 +4,7 @@
 import { z } from 'zod';
 
 import { stripOptionLabel } from '@/lib/ai/optionText';
+import { matchChoiceAnswerId } from '@/lib/quiz/questionRows';
 
 const questionTypeValues = ['mc', 'tf', 'fill', 'short', 'rank', 'listening', 'cloze'] as const;
 
@@ -13,7 +14,8 @@ const baseQuestionSchema = z.object({
   type: z.enum(questionTypeValues),
   question: z.string().min(1, '題目內容不可為空'),
   options: z.array(z.string()).optional(),
-  answer: z.union([z.string(), z.array(z.string())]).optional(),
+  // boolean：是非題 AI 偶爾直接回 true/false，匯入正規化能接住，不要在 schema 層擋掉整包
+  answer: z.union([z.string(), z.array(z.string()), z.boolean()]).optional(),
   explanation: z.string().optional(),
   listeningText: z.string().optional(),
   audioUrl: z.string().optional(),
@@ -55,18 +57,15 @@ export const lessonPackageQuestionSchema = baseQuestionSchema.superRefine((q, ct
         path: ['options'],
       });
     } else {
-      // 跟 src/lib/quiz/questionRows.ts 的 buildQuestionInsertRows 用同一套比對邏輯，
-      // 直接 import stripOptionLabel 而不是自己重寫一份，避免驗證邏輯跟實際匯入邏輯兜不起來
+      // 跟 src/lib/quiz/questionRows.ts 的 buildQuestionInsertRows 用同一套比對邏輯
+      // （含「(A)」、「A. 甲」等格式正規化），直接共用 matchChoiceAnswerId，
+      // 避免驗證邏輯跟實際匯入邏輯兜不起來
       const options = q.options.map((text, i) => ({
         id: String.fromCharCode(97 + i),
         text: stripOptionLabel(text),
       }));
-      const ansStr = typeof q.answer === 'string' ? q.answer : '';
-      const answerKey = ansStr.trim().toLowerCase();
-      const byLetter = options.some(o => o.id === answerKey);
-      const byText = options.some(o => o.text === stripOptionLabel(ansStr));
 
-      if (!ansStr.trim() || !(byLetter || byText)) {
+      if (!matchChoiceAnswerId(q.answer, options)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message: `${q.type} 題型的 answer 必須對應到其中一個選項（選項文字或字母 A/B/C...）`,
@@ -77,8 +76,12 @@ export const lessonPackageQuestionSchema = baseQuestionSchema.superRefine((q, ct
   }
 
   if (q.type === 'tf' || q.type === 'short' || q.type === 'fill') {
-    const ansStr = typeof q.answer === 'string' ? q.answer.trim() : '';
-    if (!ansStr) {
+    // tf 接受 boolean true/false；其餘必須是非空字串。
+    // tf 字串看不懂（例如亂填）不在這層擋，匯入驗證會逐題跳過並回報。
+    const hasAnswer = typeof q.answer === 'boolean'
+      ? q.type === 'tf'
+      : typeof q.answer === 'string' && q.answer.trim().length > 0;
+    if (!hasAnswer) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         message: `${q.type} 題型的 answer 不可為空`,
