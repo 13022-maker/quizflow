@@ -4,6 +4,7 @@ import Link from 'next/link';
 
 import { listAvailableSubjects } from '@/actions/adaptiveActions';
 import { TitleBar } from '@/features/dashboard/TitleBar';
+import { resolvePreselectedSubject } from '@/libs/adaptive/subjectPicker';
 import { db } from '@/libs/DB';
 import { adaptivePracticeSchema, adaptiveStudentStateSchema } from '@/models/Schema';
 
@@ -38,6 +39,9 @@ export default async function AdaptiveListPage({
 
   const subjects = await listAvailableSubjects(); // 內建學科 ＋ 老師自建學科（含分類、統計、最近使用）
   const subjectNames = new Map(subjects.map(s => [s.id, s.name]));
+  // ?subject=<id> 同時做兩件事：練習清單篩選（既有）＋建立表單預選該學科並自動展開。
+  // id 不在可用清單內（打錯、已封存、別人的）就忽略預選，篩選行為維持原樣。
+  const preselected = resolvePreselectedSubject(subjects, searchParams.subject);
 
   // 練習清單＋各練習的學生數（未套篩選排序前的全部資料，SQL orderBy 只是穩定的預設順序）
   const allPractices = await db
@@ -103,15 +107,28 @@ export default async function AdaptiveListPage({
         )}
       />
 
-      {/* 建立練習：收合，避免每次進來都要先滑過表單 */}
-      <details className="group mb-8 rounded-xl border bg-card p-5 shadow-sm" open={practices.length === 0}>
+      {/* 建立練習：收合，避免每次進來都要先滑過表單；帶 ?subject= 預選時自動展開 */}
+      <details
+        id="create-practice"
+        className="group mb-8 scroll-mt-4 rounded-xl border bg-card p-5 shadow-sm"
+        open={practices.length === 0 || preselected !== undefined}
+      >
         <summary className="cursor-pointer list-none text-sm font-semibold marker:content-none">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="inline-block transition-transform group-open:rotate-90">▶</span>
-            ＋ 建立新練習
+          <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-block transition-transform group-open:rotate-90">▶</span>
+              ＋ 建立新練習
+            </span>
+            <span className="text-xs font-normal text-muted-foreground">
+              已有
+              {' '}
+              {subjects.length}
+              {' '}
+              個學科可直接選用，不用重新生成
+            </span>
           </span>
         </summary>
-        <CreatePracticeForm subjects={subjects} />
+        <CreatePracticeForm subjects={subjects} initialSubjectId={preselected?.id} />
       </details>
 
       {/* 練習清單：篩選排序控制項，只在原本就有練習時顯示（避免空清單也放一排沒用的下拉選單） */}

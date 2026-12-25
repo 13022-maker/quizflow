@@ -14,12 +14,20 @@ import { suggestTitle } from '@/libs/adaptive/subjectPicker';
 
 import { SubjectCombobox } from './SubjectCombobox';
 
-export function CreatePracticeForm({ subjects }: { subjects: AvailableSubject[] }) {
+export function CreatePracticeForm({
+  subjects,
+  initialSubjectId,
+}: {
+  subjects: AvailableSubject[];
+  /** ?subject=<id> 預選（已在 server 端驗證在可用清單內）；練習名稱同步帶入學科名 */
+  initialSubjectId?: string;
+}) {
   const t = useTranslations('AdaptiveVerification');
-  const [selectedId, setSelectedId] = useState('');
-  const [title, setTitle] = useState('');
+  const initialSubject = subjects.find(s => s.id === initialSubjectId);
+  const [selectedId, setSelectedId] = useState(initialSubject?.id ?? '');
+  const [title, setTitle] = useState(initialSubject?.name ?? '');
   // 上一次自動帶入的名稱：老師沒改過時，換學科會跟著換
-  const lastSuggested = useRef('');
+  const lastSuggested = useRef(initialSubject?.name ?? '');
 
   function handleSelect(subject: AvailableSubject) {
     setSelectedId(subject.id);

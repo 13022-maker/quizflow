@@ -8,6 +8,7 @@
  * - 初始為「未選擇」，避免老師沒注意就建了第一科的練習
  * 表單提交仍靠隱藏 input 帶 subjectId（server 端會再驗證）。
  */
+import Link from 'next/link';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import type { AvailableSubject } from '@/libs/adaptive/subjectPicker';
@@ -304,9 +305,17 @@ export function SubjectCombobox({
 
             {!hasResults && (
               <div className="px-3 py-6 text-center text-sm text-muted-foreground">
-                找不到符合「
-                {query.trim()}
-                」的學科
+                <p>
+                  找不到符合「
+                  {query.trim()}
+                  」的學科
+                </p>
+                <Link
+                  href="/dashboard/adaptive/new-subject"
+                  className="mt-2 inline-flex min-h-11 items-center rounded-lg border px-3 font-medium text-primary hover:bg-muted"
+                >
+                  ✨ AI 生成新學科
+                </Link>
               </div>
             )}
           </div>

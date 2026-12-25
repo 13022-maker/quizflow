@@ -10,7 +10,7 @@
  */
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import { generateAdaptiveSubject, generateAdaptiveSubjectFromYoutube } from '@/actions/adaptiveActions';
 import { searchYoutubeVideos } from '@/actions/youtubeSearchActions';
@@ -19,6 +19,8 @@ import {
   friendlySubjectUploadError,
   readSubjectGenerationResponse,
 } from '@/libs/adaptive/subjectGenerationStream';
+import type { SimilarSubjectCandidate } from '@/libs/adaptive/subjectPicker';
+import { buildCreatePracticeHref, findSimilarSubjects, subjectCategory } from '@/libs/adaptive/subjectPicker';
 import { extractYouTubeId, validateYoutubeImportUrls } from '@/libs/youtube';
 import { EDUCATION_CATEGORY_ID, type RankedCandidate } from '@/libs/youtubeSearch';
 
@@ -48,7 +50,14 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function NewSubjectForm({ youtubeSearchEnabled }: { youtubeSearchEnabled: boolean }) {
+export function NewSubjectForm({
+  youtubeSearchEnabled,
+  existingSubjects,
+}: {
+  youtubeSearchEnabled: boolean;
+  /** 已有學科（可用＋草稿/封存），輸入主題時即時查重提示，避免重複生成 */
+  existingSubjects: SimilarSubjectCandidate[];
+}) {
   const router = useRouter();
   const [topic, setTopic] = useState('');
   const [material, setMaterial] = useState('');
@@ -74,6 +83,12 @@ export function NewSubjectForm({ youtubeSearchEnabled }: { youtubeSearchEnabled:
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<RankedCandidate[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
+
+  // 生成前查重：主題打到 2 字以上就即時比對已有學科，只提示、不阻擋生成
+  const similarSubjects = useMemo(
+    () => (generating ? [] : findSimilarSubjects(topic, existingSubjects)),
+    [topic, existingSubjects, generating],
+  );
 
   function switchMode(next: Mode) {
     setMode(next);
@@ -307,7 +322,8 @@ export function NewSubjectForm({ youtubeSearchEnabled }: { youtubeSearchEnabled:
               )
             : (
                 <Link
-                  href="/dashboard/adaptive"
+                  // 自建學科 id 前綴 db:（見 libs/adaptive/service 的 DB_SUBJECT_PREFIX），預選剛生成的學科
+                  href={buildCreatePracticeHref(`db:${result.id}`)}
                   className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
                 >
                   用它建立練習 →
@@ -345,6 +361,68 @@ export function NewSubjectForm({ youtubeSearchEnabled }: { youtubeSearchEnabled:
           className="h-10 rounded-md border px-3 text-sm"
         />
       </div>
+
+      {similarSubjects.length > 0 && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3" role="status">
+          <p className="text-sm font-medium text-amber-900">
+            💡 已有相似學科，可直接使用，不用重新生成
+          </p>
+          <ul className="mt-2 flex flex-col gap-2">
+            {similarSubjects.map(({ subject: s, reason }) => {
+              const usable = !s.archived && s.status !== 'draft';
+              return (
+                <li
+                  key={s.id}
+                  className="flex flex-col gap-2 rounded-lg border bg-background p-3 sm:flex-row sm:items-center"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                      <span className="min-w-0 break-words">{s.name}</span>
+                      {s.status === 'draft' && !s.archived && (
+                        <span className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">📝 草稿</span>
+                      )}
+                      {s.archived && (
+                        <span className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">已封存</span>
+                      )}
+                    </p>
+                    <p className="mt-0.5 break-words text-xs text-muted-foreground">
+                      {reason}
+                      {' · '}
+                      {s.itemCount}
+                      {' 題 · '}
+                      {s.knowledgePointCount}
+                      {' 個知識點 · '}
+                      {s.sourceTopic && s.sourceTopic !== s.name
+                        ? `來源主題：${s.sourceTopic}`
+                        : subjectCategory(s)}
+                    </p>
+                  </div>
+                  {usable
+                    ? (
+                        <Link
+                          href={buildCreatePracticeHref(s.id)}
+                          className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                        >
+                          用這個建立練習
+                        </Link>
+                      )
+                    : (
+                        <Link
+                          href="/dashboard/adaptive/subjects"
+                          className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border px-3 text-sm font-medium hover:bg-muted"
+                        >
+                          到學科管理處理
+                        </Link>
+                      )}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-2 text-xs text-amber-800">
+            如果你想要的是新版內容，仍可繼續往下生成。
+          </p>
+        </div>
+      )}
 
       <div className="flex gap-2">
         <button

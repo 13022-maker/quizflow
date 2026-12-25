@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AvailableSubject } from './subjectPicker';
+import type { AvailableSubject, SimilarSubjectCandidate } from './subjectPicker';
 import {
+  buildCreatePracticeHref,
   buildSubjectSections,
   CUSTOM_CATEGORY,
   DEFAULT_BUILT_IN_CATEGORY,
   defaultCollapsedCategories,
   describeSubject,
+  filterManagedSubjects,
+  findSimilarSubjects,
   flattenVisibleOptions,
   matchesQuery,
   normalizeForSearch,
   pickRecentSubjects,
+  resolvePreselectedSubject,
   subjectCategory,
   suggestTitle,
 } from './subjectPicker';
@@ -238,5 +242,137 @@ describe('suggestTitle', () => {
   it('老師已輸入自己的名稱就不覆蓋（回傳 null）', () => {
     expect(suggestTitle({ currentTitle: '一年甲班 迴圈', lastSuggested: '', subjectName: '微積分' })).toBeNull();
     expect(suggestTitle({ currentTitle: 'C++ 程式設計 期中', lastSuggested: 'C++ 程式設計', subjectName: '微積分' })).toBeNull();
+  });
+});
+
+describe('findSimilarSubjects（生成前查重）', () => {
+  const candidates: SimilarSubjectCandidate[] = [
+    { ...cpp, searchText: '變數 迴圈 陣列 指標' },
+    { ...python, knowledgePointNames: ['變數', '字典', '迴圈'], searchText: '變數 字典 迴圈 函式' },
+    dzbPointer,
+    dzbBit,
+    { ...myQuad, sourceTopic: '國二二次函數', knowledgePointNames: ['頂點', '判別式'] },
+    {
+      id: 'db:9',
+      name: '光合作用',
+      group: 'custom',
+      status: 'draft',
+      sourceTopic: '光合作用',
+      itemCount: 20,
+      knowledgePointCount: 4,
+      knowledgePointNames: ['葉綠體'],
+      searchText: '光合作用 葉綠體',
+    },
+    {
+      id: 'db:10',
+      name: '細胞分裂',
+      group: 'custom',
+      status: 'published',
+      archived: true,
+      sourceTopic: '細胞分裂',
+      itemCount: 15,
+      knowledgePointCount: 3,
+      knowledgePointNames: ['有絲分裂'],
+      searchText: '細胞分裂 有絲分裂',
+    },
+  ];
+
+  it('名稱完全相同排第一', () => {
+    const found = findSimilarSubjects('二次函數', candidates);
+
+    expect(found[0]?.subject.id).toBe('db:1');
+    expect(found[0]?.score).toBe(100);
+  });
+
+  it('來源主題包含主題也提示（國二二次函數）', () => {
+    const found = findSimilarSubjects('二次函數圖形', candidates);
+
+    expect(found.map(f => f.subject.id)).toContain('db:1');
+  });
+
+  it('主題是既有學科的知識點時提示（指標 → 數位乙級｜指標與陣列）', () => {
+    const found = findSimilarSubjects('指標', candidates);
+
+    expect(found.map(f => f.subject.id)).toContain('dzb-pointer');
+    expect(found.map(f => f.subject.id)).not.toContain('dzb-bit');
+  });
+
+  it('中英混寫多關鍵字全命中才提示（Python字典 → Python 入門）', () => {
+    const found = findSimilarSubjects('Python字典', candidates);
+
+    expect(found.map(f => f.subject.id)).toContain('python');
+  });
+
+  it('只差關鍵詞的不同單元不誤報：一次函數、UDP 傳輸、數位乙級位元運算不連到指標', () => {
+    expect(findSimilarSubjects('一次函數', candidates).map(f => f.subject.id)).not.toContain('db:1');
+
+    const udp = findSimilarSubjects('UDP 傳輸', [
+      { id: 'tcp', name: 'TCP 傳輸', group: 'built-in', itemCount: 10, knowledgePointCount: 2, knowledgePointNames: [], searchText: 'TCP 三向交握' },
+    ]);
+
+    expect(udp).toEqual([]);
+
+    const bit = findSimilarSubjects('數位乙級 位元運算', candidates);
+
+    expect(bit.map(f => f.subject.id)).toContain('dzb-bit');
+    expect(bit.map(f => f.subject.id)).not.toContain('dzb-pointer');
+  });
+
+  it('草稿與已封存的自建學科也會提示（標明狀態由 UI 處理）', () => {
+    expect(findSimilarSubjects('光合作用', candidates)[0]?.subject.id).toBe('db:9');
+    expect(findSimilarSubjects('細胞分裂', candidates)[0]?.subject.id).toBe('db:10');
+  });
+
+  it('同分時可用學科排在草稿前面；上限 5 筆；太短的主題不提示', () => {
+    const many: SimilarSubjectCandidate[] = [
+      { id: 'db:draft', name: '函數', group: 'custom', status: 'draft', itemCount: 1, knowledgePointCount: 1, knowledgePointNames: [], searchText: '' },
+      { id: 'pub', name: '函數', group: 'built-in', itemCount: 1, knowledgePointCount: 1, knowledgePointNames: [], searchText: '' },
+      ...Array.from({ length: 6 }, (_, i) => ({
+        id: `s${i}`,
+        name: `函數單元${i}`,
+        group: 'built-in' as const,
+        itemCount: 1,
+        knowledgePointCount: 1,
+        knowledgePointNames: [],
+        searchText: '',
+      })),
+    ];
+    const found = findSimilarSubjects('函數', many);
+
+    expect(found).toHaveLength(5);
+    expect(found[0]?.subject.id).toBe('pub');
+    expect(findSimilarSubjects('函', candidates)).toEqual([]);
+    expect(findSimilarSubjects('  ', candidates)).toEqual([]);
+  });
+});
+
+describe('resolvePreselectedSubject / buildCreatePracticeHref', () => {
+  it('id 在可用清單內才預選，無效或未指定回 undefined', () => {
+    const subjects = [cpp, myQuad];
+
+    expect(resolvePreselectedSubject(subjects, 'db:1')?.id).toBe('db:1');
+    expect(resolvePreselectedSubject(subjects, 'db:999')).toBeUndefined();
+    expect(resolvePreselectedSubject(subjects, undefined)).toBeUndefined();
+    expect(resolvePreselectedSubject(subjects, '')).toBeUndefined();
+  });
+
+  it('連結帶 subject 參數並編碼', () => {
+    expect(buildCreatePracticeHref('db:1')).toBe('/dashboard/adaptive?subject=db%3A1#create-practice');
+  });
+});
+
+describe('filterManagedSubjects（學科管理搜尋）', () => {
+  const managed = [
+    { name: '二次函數', sourceTopic: '國二二次函數' },
+    { name: 'Python 字典練習', sourceTopic: 'python dict' },
+    { name: '光合作用', sourceTopic: '植物光合作用' },
+  ];
+
+  it('比對名稱與來源主題，忽略大小寫與空白', () => {
+    expect(filterManagedSubjects(managed, '二次').map(s => s.name)).toEqual(['二次函數']);
+    expect(filterManagedSubjects(managed, 'PYTHON').map(s => s.name)).toEqual(['Python 字典練習']);
+    expect(filterManagedSubjects(managed, '植物').map(s => s.name)).toEqual(['光合作用']);
+    expect(filterManagedSubjects(managed, '不存在')).toEqual([]);
+    expect(filterManagedSubjects(managed, '  ')).toHaveLength(3);
   });
 });
