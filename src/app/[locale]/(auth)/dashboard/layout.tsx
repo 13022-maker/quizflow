@@ -47,7 +47,6 @@ export default async function DashboardLayout(props: { children: React.ReactNode
               {
                 href: '/dashboard/adaptive',
                 label: '適性學習',
-                badge: '熱門',
               },
               {
                 href: '/dashboard/sims',
