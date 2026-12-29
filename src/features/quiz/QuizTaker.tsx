@@ -145,15 +145,15 @@ function QuestionItem({
   };
 
   return (
-    <div className="rounded-2xl border border-white/80 bg-white/90 p-6 shadow-sm backdrop-blur-sm">
+    <div className="rounded-2xl border border-white/80 bg-white/90 p-5 shadow-sm backdrop-blur-sm sm:p-6">
       <div className="mb-4 flex items-start gap-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-600 text-sm font-bold text-white shadow-sm">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-600 text-base font-bold text-white shadow-sm">
           {index + 1}
         </span>
         {question.type !== 'cloze' && (
           <QuestionBody
             text={multiBlankCount > 0 ? numberBlanks(question.body) : question.body}
-            className="min-w-0 flex-1 text-base font-semibold leading-relaxed sm:text-lg"
+            className="min-w-0 flex-1 text-[22px] font-semibold leading-relaxed sm:text-2xl"
           />
         )}
       </div>
@@ -187,7 +187,7 @@ function QuestionItem({
       {/* 聽力題音檔播放器 */}
       {question.audioUrl && (
         <div className="mb-4 rounded-lg border bg-muted/30 p-3">
-          <p className="mb-2 text-xs font-medium text-muted-foreground">🎧 請先聽完音檔再作答</p>
+          <p className="mb-2 text-sm font-medium text-muted-foreground">🎧 請先聽完音檔再作答</p>
           {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
           <audio controls className="w-full" src={question.audioUrl}>
             你的瀏覽器不支援音訊播放
@@ -197,11 +197,11 @@ function QuestionItem({
 
       {/* 單選題 / 是非題 / 聽力題（聽力題選項邏輯等同單選） */}
       {(question.type === 'single_choice' || question.type === 'true_false' || question.type === 'listening') && (
-        <div className="space-y-1">
+        <div className="space-y-2.5">
           {options.map(opt => (
             <label
               key={opt.id}
-              className={`flex cursor-pointer items-center gap-3 rounded-lg border-2 px-3 py-1.5 transition-all ${
+              className={`flex min-h-[68px] cursor-pointer items-center gap-3.5 rounded-xl border-2 px-4 py-3 transition-all ${
                 answer === opt.id
                   ? 'border-emerald-400 bg-emerald-50/80 shadow-sm'
                   : 'border-gray-100 bg-gray-50/50 hover:border-gray-200 hover:bg-gray-50'
@@ -215,19 +215,19 @@ function QuestionItem({
                 onChange={() => handleSingleChange(opt.id)}
                 className="sr-only"
               />
-              <span className={`flex size-5 shrink-0 items-center justify-center rounded-full border-2 transition-all ${
+              <span className={`flex size-6 shrink-0 items-center justify-center rounded-full border-2 transition-all ${
                 answer === opt.id
                   ? 'border-emerald-500 bg-emerald-500'
                   : 'border-gray-300'
               }`}
               >
                 {answer === opt.id && (
-                  <svg className="size-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                  <svg className="size-3.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
                   </svg>
                 )}
               </span>
-              <span className="text-base leading-snug text-gray-800">
+              <span className="min-w-0 break-words text-xl leading-snug text-gray-800">
                 {opt.text}
               </span>
             </label>
@@ -237,14 +237,14 @@ function QuestionItem({
 
       {/* 多選題 */}
       {question.type === 'multiple_choice' && (
-        <div className="space-y-1">
-          <p className="mb-1 text-sm text-gray-500">可選多個答案</p>
+        <div className="space-y-2.5">
+          <p className="mb-2 text-base text-gray-500">可選多個答案</p>
           {options.map((opt) => {
             const checked = Array.isArray(answer) && answer.includes(opt.id);
             return (
               <label
                 key={opt.id}
-                className={`flex cursor-pointer items-center gap-3 rounded-lg border-2 px-3 py-1.5 transition-all ${
+                className={`flex min-h-[68px] cursor-pointer items-center gap-3.5 rounded-xl border-2 px-4 py-3 transition-all ${
                   checked
                     ? 'border-emerald-400 bg-emerald-50/80 shadow-sm'
                     : 'border-gray-100 bg-gray-50/50 hover:border-gray-200 hover:bg-gray-50'
@@ -257,17 +257,17 @@ function QuestionItem({
                   onChange={e => handleMultiChange(opt.id, e.target.checked)}
                   className="sr-only"
                 />
-                <span className={`flex size-5 shrink-0 items-center justify-center rounded border-2 transition-all ${
+                <span className={`flex size-6 shrink-0 items-center justify-center rounded border-2 transition-all ${
                   checked ? 'border-emerald-500 bg-emerald-500' : 'border-gray-300'
                 }`}
                 >
                   {checked && (
-                    <svg className="size-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                    <svg className="size-3.5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
                     </svg>
                   )}
                 </span>
-                <span className="text-base leading-snug text-gray-800">{opt.text}</span>
+                <span className="min-w-0 break-words text-xl leading-snug text-gray-800">{opt.text}</span>
               </label>
             );
           })}
@@ -290,14 +290,14 @@ function QuestionItem({
           onChange={e => onChange(e.target.value)}
           rows={3}
           placeholder="請輸入你的答案..."
-          className="w-full rounded-xl border-2 border-gray-100 bg-gray-50/50 px-4 py-3 text-base leading-relaxed text-gray-800 placeholder:text-gray-400 focus:border-emerald-400 focus:bg-white focus:outline-none"
+          className="min-h-[120px] w-full rounded-xl border-2 border-gray-100 bg-gray-50/50 px-4 py-3.5 text-xl leading-relaxed text-gray-800 placeholder:text-gray-400 focus:border-emerald-400 focus:bg-white focus:outline-none"
         />
       )}
 
       {/* 排序題 */}
       {question.type === 'ranking' && (
         <div className="pl-2">
-          <p className="mb-2 text-xs text-muted-foreground">請拖曳選項排出正確順序</p>
+          <p className="mb-2 text-base text-muted-foreground">請拖曳選項排出正確順序</p>
           <RankingQuestion
             questionId={question.id}
             options={options}
@@ -327,7 +327,7 @@ function QuestionItem({
                   type="button"
                   onClick={tutor.onCheck}
                   disabled={answer === undefined || (Array.isArray(answer) && answer.length === 0)}
-                  className="rounded-lg bg-primary px-4 py-1.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+                  className="min-h-[52px] rounded-xl bg-primary px-6 text-lg font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
                 >
                   確認答案
                 </button>
@@ -337,7 +337,7 @@ function QuestionItem({
                   {/* 短答題：只顯示參考答案，不判對錯 */}
                   {question.type === 'short_answer'
                     ? (
-                        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm">
+                        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-base">
                           <p className="font-medium text-amber-800">📝 短答題不自動批改</p>
                           {question.correctAnswers && question.correctAnswers.length > 0 && (
                             <p className="mt-1 text-amber-700">
@@ -349,12 +349,12 @@ function QuestionItem({
                       )
                     : tutor.correct
                       ? (
-                          <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm font-medium text-green-700">
+                          <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-base font-medium text-green-700">
                             ✓ 答對了！
                           </div>
                         )
                       : (
-                          <div className="space-y-1.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm">
+                          <div className="space-y-1.5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-base">
                             <p className="font-medium text-red-700">✗ 答錯了</p>
                             <p className="text-foreground/80">
                               <span className="text-muted-foreground">正解：</span>
@@ -365,7 +365,7 @@ function QuestionItem({
                   <button
                     type="button"
                     onClick={tutor.onReset}
-                    className="text-xs text-muted-foreground hover:text-foreground hover:underline"
+                    className="min-h-[44px] text-base text-muted-foreground hover:text-foreground hover:underline"
                   >
                     再試一次
                   </button>
@@ -666,16 +666,16 @@ function ResultScreen({
   return (
     <div className="space-y-6">
       {/* 總分 */}
-      <div className="rounded-xl border bg-card p-8 text-center shadow-sm">
-        <p className="text-sm font-medium text-muted-foreground">作答完成</p>
-        <p className="mt-3 text-5xl font-bold tabular-nums tracking-tight">
+      <div className="rounded-xl border bg-card p-6 text-center shadow-sm sm:p-8">
+        <p className="text-base font-medium text-muted-foreground">作答完成</p>
+        <p className="mt-3 text-7xl font-bold tabular-nums tracking-tight">
           {result.score}
-          <span className="text-2xl text-muted-foreground">
+          <span className="text-3xl text-muted-foreground">
             /
             {result.totalPoints}
           </span>
         </p>
-        <p className="mt-1 text-lg text-muted-foreground">
+        <p className="mt-2 text-2xl font-semibold text-muted-foreground">
           {percentage}
           %
         </p>
@@ -686,12 +686,12 @@ function ResultScreen({
         )}
 
         {/* 錯題重做 + 單字卡按鈕 */}
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className="mt-5 flex flex-wrap justify-center gap-2.5">
           {retryableWrongCount > 0 && (
             <button
               type="button"
               onClick={onRetry}
-              className="rounded-lg border border-primary px-5 py-2 text-sm font-medium text-primary hover:bg-primary/10"
+              className="min-h-[52px] rounded-xl border border-primary px-5 text-base font-medium text-primary hover:bg-primary/10"
             >
               重做錯題（
               {retryableWrongCount}
@@ -704,7 +704,7 @@ function ResultScreen({
               type="button"
               onClick={handleBuildVocab}
               disabled={vocabLoading}
-              className="rounded-lg bg-amber-500 px-5 py-2 text-sm font-medium text-white hover:bg-amber-600 disabled:opacity-50"
+              className="min-h-[52px] rounded-xl bg-amber-500 px-5 text-base font-medium text-white hover:bg-amber-600 disabled:opacity-50"
             >
               {vocabLoading ? '生成中…' : '🔤 建立錯題單字卡'}
             </button>
@@ -712,7 +712,7 @@ function ResultScreen({
           <button
             type="button"
             onClick={() => handleDownloadReport()}
-            className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700"
+            className="min-h-[52px] rounded-xl bg-blue-600 px-5 text-base font-medium text-white hover:bg-blue-700"
           >
             📄 下載學習報告
           </button>
@@ -892,7 +892,7 @@ function ResultScreen({
             <div key={question.id} className={`rounded-xl border p-5 ${borderColor}`}>
               <div className="flex items-start justify-between gap-2">
                 <QuestionBody
-                  className="min-w-0 flex-1 text-sm font-medium"
+                  className="min-w-0 flex-1 text-lg font-medium leading-relaxed"
                   prefix={`Q${index + 1}. `}
                   text={question.type === 'cloze'
                     ? stripClozeMarkers(question.body)
@@ -908,7 +908,7 @@ function ResultScreen({
               {/* 學生的答案 + 正解（皆受 showAnswers 控制） */}
               {showAnswers && (
                 <>
-                  <div className="mt-2 text-sm">
+                  <div className="mt-2 text-base">
                     <span className="text-muted-foreground">你的答案：</span>
                     {isShort && Array.isArray(studentAnswer)
                       ? (joinBlankAnswers(studentAnswer) || <span className="italic text-muted-foreground">未作答</span>)
@@ -924,7 +924,7 @@ function ResultScreen({
                   </div>
 
                   {!isShort && detail?.isCorrect === false && question.correctAnswers && (
-                    <div className="mt-1 text-sm text-green-700">
+                    <div className="mt-1 text-base text-green-700">
                       <span className="text-muted-foreground">正確答案：</span>
                       {question.correctAnswers
                         .map(id => options.find(o => o.id === id)?.text ?? id)
@@ -1384,6 +1384,13 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
   const [studentName, setStudentName] = useState('');
   const [studentEmail, setStudentEmail] = useState('');
 
+  // 一畫面一題（精簡版面）：目前題號、題號格展開、交卷未答確認
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [showNavGrid, setShowNavGrid] = useState(false);
+  const [confirmSubmit, setConfirmSubmit] = useState(false);
+  const questionTopRef = useRef<HTMLDivElement | null>(null);
+  const confirmSubmitRef = useRef<HTMLDivElement | null>(null);
+
   const handleClozeHintUsed = (questionId: number, hintedIndices: number[]) => {
     // 聯集而非覆寫：ClozeQuestion 的 hintedBlanks 是元件內 state，
     // 進出複習模式（FlashCard 會整個 unmount 題目清單）會重置歸零，
@@ -1406,10 +1413,6 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
     });
   };
 
-  const scrollToQuestion = (qId: number) => {
-    document.getElementById(`q-${qId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
-
   const answeredCount = displayQuestions.filter((q) => {
     if (q.type === 'short_answer') {
       return true;
@@ -1422,6 +1425,30 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
   }).length;
 
   const progressPercent = Math.round((answeredCount / displayQuestions.length) * 100);
+
+  // 未答判定（與送出驗證一致）：short_answer 不算未答（選填、人工批改），
+  // ranking 必須拖完所有選項才算作答完成
+  const unansweredQuestions = displayQuestions.filter((q) => {
+    if (q.type === 'short_answer') {
+      return false;
+    }
+    const ans = answers[q.id];
+    if (q.type === 'ranking') {
+      const expectedLen = q.options?.length ?? 0;
+      return !Array.isArray(ans) || ans.length !== expectedLen;
+    }
+    return !ans;
+  });
+
+  // 切題：更新題號、收合題號格與交卷確認，並捲回題目頂部
+  const goToQuestion = (index: number) => {
+    setCurrentIndex(Math.min(Math.max(index, 0), displayQuestions.length - 1));
+    setShowNavGrid(false);
+    setConfirmSubmit(false);
+    requestAnimationFrame(() => {
+      questionTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
 
   // 考試防作弊：離開頁面次數與警告等級
   // 防禦性預設：quiz.preventLeave 可能在舊資料中不存在
@@ -1512,20 +1539,8 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
 
   const handleSubmit = async (skipValidation = false, forceByAiGuard = false) => {
     if (!skipValidation && !forceByAiGuard) {
-      const unanswered = displayQuestions.filter((q) => {
-        if (q.type === 'short_answer') {
-          return false;
-        }
-        const ans = answers[q.id];
-        // 排序題：必須拖完所有選項才算作答完成
-        if (q.type === 'ranking') {
-          const expectedLen = q.options?.length ?? 0;
-          return !Array.isArray(ans) || ans.length !== expectedLen;
-        }
-        return !ans;
-      });
-      if (unanswered.length > 0) {
-        setError(`還有 ${unanswered.length} 題未作答`);
+      if (unansweredQuestions.length > 0) {
+        setError(`還有 ${unansweredQuestions.length} 題未作答`);
         return;
       }
     }
@@ -1592,6 +1607,28 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  // 交卷確認卡出現時自動捲入畫面，避免被底部 sticky 導覽列遮住
+  // （卡片本身有 scroll-mb 預留導覽列高度，捲到底時按鈕完整可見）
+  useEffect(() => {
+    if (!confirmSubmit) {
+      return;
+    }
+    const id = requestAnimationFrame(() => {
+      confirmSubmitRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [confirmSubmit]);
+
+  // 交卷入口：有未答先跳確認（回去作答／仍要交卷），全部答完直接送出
+  const requestSubmit = () => {
+    if (unansweredQuestions.length > 0) {
+      setShowNavGrid(false);
+      setConfirmSubmit(true);
+      return;
+    }
+    void handleSubmit();
   };
 
   // 倒數計時器
@@ -1672,8 +1709,11 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
   }
 
   // 作答畫面
+  const safeIndex = Math.min(currentIndex, displayQuestions.length - 1);
+  const currentQuestion = displayQuestions[safeIndex];
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* 考試防作弊：離開頁面警告 banner */}
       {leaveWarning === 'warning' && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 px-5 py-3.5 text-sm text-amber-800">
@@ -1703,12 +1743,12 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
       )}
 
       {/* 測驗標題 */}
-      <div className="rounded-2xl border border-white/80 bg-white/90 p-6 shadow-sm backdrop-blur-sm">
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">{quiz.title}</h1>
+      <div className="rounded-2xl border border-white/80 bg-white/90 p-4 shadow-sm backdrop-blur-sm sm:p-5">
+        <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{quiz.title}</h1>
         {quiz.description && (
-          <p className="mt-2 text-sm text-muted-foreground">{quiz.description}</p>
+          <p className="mt-1.5 text-base text-muted-foreground">{quiz.description}</p>
         )}
-        <p className="mt-3 text-sm text-muted-foreground">
+        <p className="mt-2 text-base text-muted-foreground">
           共
           {' '}
           {displayQuestions.length}
@@ -1732,13 +1772,13 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
             </>
           )}
         </p>
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-2.5 flex flex-wrap gap-2">
           {/* 複習模式會直接顯示正解：答案被遮蔽（考試模式或老師不顯示解答）時不提供 */}
           {!shouldRedactAnswers(quiz) && (
             <button
               type="button"
               onClick={() => setFlashCardMode(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
             >
               🃏 複習模式
             </button>
@@ -1810,52 +1850,54 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
       )}
 
       {!tutorMode && (
-        <div className="rounded-xl border bg-card p-6">
-          <p className="mb-3 text-sm font-medium">作答者資料（選填）</p>
+        <div className="rounded-xl border bg-card p-4 sm:p-5">
+          <p className="mb-2.5 text-base font-medium">作答者資料（選填）</p>
           {/* 固定顯示標籤（不只靠 placeholder）：打字後 placeholder 消失，學生常把姓名填進 Email 欄 */}
           <div className="flex gap-3 max-sm:flex-col">
             <label className="flex-1">
-              <span className="mb-1 block text-xs text-muted-foreground">姓名</span>
+              <span className="mb-1.5 block text-sm text-muted-foreground">姓名</span>
               <input
                 value={studentName}
                 onChange={e => setStudentName(e.target.value)}
                 placeholder="例：王小明"
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                className="h-14 w-full rounded-xl border border-input bg-background px-4 text-lg"
               />
             </label>
             <label className="flex-1">
-              <span className="mb-1 block text-xs text-muted-foreground">Email</span>
+              <span className="mb-1.5 block text-sm text-muted-foreground">Email</span>
               <input
                 type="email"
                 value={studentEmail}
                 onChange={e => setStudentEmail(e.target.value)}
                 placeholder="例：student@example.com"
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                className="h-14 w-full rounded-xl border border-input bg-background px-4 text-lg"
               />
             </label>
           </div>
         </div>
       )}
 
-      {/* ── 題目導覽面板 + 送出按鈕（頂部） ── */}
-      <div className="sticky top-0 z-10 -mx-4 border-b bg-white/95 px-4 py-2.5 shadow-sm backdrop-blur-sm">
-        {/* 進度 + 計時器 + 送出按鈕 */}
-        <div className="mb-2 flex items-center gap-2">
-          <div className="flex-1">
-            <div className="h-1.5 overflow-hidden rounded-full bg-gray-100">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-emerald-500 transition-all duration-300"
-                style={{ width: `${progressPercent}%` }}
-              />
-            </div>
-          </div>
-          <span className="shrink-0 text-xs tabular-nums text-gray-500">
-            {answeredCount}
-            /
-            {displayQuestions.length}
+      {/* ── 精簡進度列（sticky）：第 X 題/共 Y 題 + 計時器 + 題號格開關 ── */}
+      <div ref={questionTopRef} className="h-0 scroll-mt-2" />
+      <div className="sticky top-0 z-10 -mx-4 border-b bg-white/95 px-4 py-3 shadow-sm backdrop-blur-sm">
+        <div className="flex items-center gap-3">
+          <span className="shrink-0 text-lg font-bold tabular-nums text-gray-800">
+            第
+            {' '}
+            {safeIndex + 1}
+            {' '}
+            題
+            <span className="font-medium text-gray-400">
+              {' '}
+              / 共
+              {' '}
+              {displayQuestions.length}
+              {' '}
+              題
+            </span>
           </span>
           {timeLeft !== null && (
-            <span className={`shrink-0 rounded px-2 py-0.5 font-mono text-xs font-bold tabular-nums ${
+            <span className={`shrink-0 rounded-lg px-2.5 py-1 font-mono text-base font-bold tabular-nums ${
               timeLeft <= 60 ? 'animate-pulse bg-red-100 text-red-600' : 'text-gray-500'
             }`}
             >
@@ -1864,73 +1906,98 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
               {String(timeLeft % 60).padStart(2, '0')}
             </span>
           )}
-          {!tutorMode && (
-            <button
-              type="button"
-              onClick={() => handleSubmit()}
-              disabled={isSubmitting}
-              className="shrink-0 rounded-lg bg-emerald-500 px-4 py-1.5 text-xs font-bold text-white shadow-sm transition-colors hover:bg-emerald-600 disabled:opacity-50"
-            >
-              {isSubmitting ? '提交中…' : '送出作答'}
-            </button>
-          )}
+          <span className="flex-1" />
+          {/* 題號格不常駐顯示，長試卷需要跳題/找未答時展開 */}
+          <button
+            type="button"
+            onClick={() => setShowNavGrid(prev => !prev)}
+            aria-expanded={showNavGrid}
+            className="min-h-[44px] shrink-0 rounded-xl border border-gray-200 bg-white px-4 text-base font-bold text-gray-700 hover:bg-gray-50"
+          >
+            題號
+            {' '}
+            {showNavGrid ? '▲' : '▼'}
+          </button>
+        </div>
+        <div className="mt-2.5 h-3 overflow-hidden rounded-full bg-gray-100">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-emerald-500 transition-all duration-300"
+            style={{ width: `${progressPercent}%` }}
+          />
         </div>
 
-        {/* 題號導覽列 */}
-        <div className="flex flex-wrap gap-1">
-          {displayQuestions.map((q, i) => {
-            const isAnswered = q.type === 'short_answer' || !!answers[q.id];
-            const isFlagged = flagged.has(q.id);
-            return (
+        {showNavGrid && (
+          <div className="mt-3">
+            <div className="grid grid-cols-6 gap-2 sm:grid-cols-8">
+              {displayQuestions.map((q, idx) => {
+                const isAnswered = q.type === 'short_answer' || !!answers[q.id];
+                const isFlagged = flagged.has(q.id);
+                const isCurrent = idx === safeIndex;
+                return (
+                  <button
+                    key={q.id}
+                    type="button"
+                    onClick={() => goToQuestion(idx)}
+                    aria-label={`第 ${idx + 1} 題${isAnswered ? '，已作答' : '，未作答'}${isFlagged ? '，已標記複查' : ''}`}
+                    className={`relative flex h-11 items-center justify-center rounded-lg text-base font-bold transition-all ${
+                      isFlagged
+                        ? 'bg-amber-400 text-white'
+                        : isAnswered
+                          ? 'bg-emerald-500 text-white'
+                          : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
+                    } ${isCurrent ? 'ring-2 ring-emerald-600 ring-offset-2' : ''}`}
+                  >
+                    {idx + 1}
+                    {isFlagged && (
+                      <span className="absolute -right-0.5 -top-0.5 text-[9px]">🚩</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-2 text-sm text-gray-400">綠色已答 · 灰色未答 · 黃色標記複查</p>
+            {/* 提前交卷入口（不必走到最後一題） */}
+            {!tutorMode && (
               <button
-                key={q.id}
                 type="button"
-                onClick={() => scrollToQuestion(q.id)}
-                className={`relative flex size-6 items-center justify-center rounded text-[10px] font-bold transition-all ${
-                  isFlagged
-                    ? 'bg-amber-400 text-white'
-                    : isAnswered
-                      ? 'bg-emerald-500 text-white'
-                      : 'bg-gray-100 text-gray-400 hover:bg-gray-200'
-                }`}
+                onClick={requestSubmit}
+                disabled={isSubmitting}
+                className="mt-3 min-h-[52px] w-full rounded-xl bg-emerald-500 text-lg font-bold text-white shadow-sm transition-colors hover:bg-emerald-600 disabled:opacity-50"
               >
-                {i + 1}
-                {isFlagged && (
-                  <span className="absolute -right-0.5 -top-0.5 text-[7px]">🚩</span>
-                )}
+                {isSubmitting ? '提交中…' : '交卷'}
               </button>
-            );
-          })}
-        </div>
+            )}
+          </div>
+        )}
 
         {/* 錯誤訊息 */}
         {error && (
-          <div className="mt-1.5 rounded border border-red-300 bg-red-50 px-2.5 py-1.5 text-xs font-medium text-red-700">
+          <div className="mt-2.5 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
             {error}
           </div>
         )}
       </div>
 
-      {/* 題目清單 */}
-      {displayQuestions.map((question, index) => (
-        <div key={question.id} id={`q-${question.id}`} style={{ scrollMarginTop: '80px' }}>
+      {/* 目前題目（一畫面一題） */}
+      {currentQuestion && (
+        <div key={currentQuestion.id} id={`q-${currentQuestion.id}`}>
           <QuestionItem
-            question={question}
-            index={index}
-            answer={answers[question.id]}
-            onChange={value => handleAnswer(question.id, value)}
-            onClozeHintUsed={indices => handleClozeHintUsed(question.id, indices)}
+            question={currentQuestion}
+            index={safeIndex}
+            answer={answers[currentQuestion.id]}
+            onChange={value => handleAnswer(currentQuestion.id, value)}
+            onClozeHintUsed={indices => handleClozeHintUsed(currentQuestion.id, indices)}
             tutor={
               tutorMode
                 ? {
-                    checked: !!tutorChecks[question.id],
-                    correct: tutorChecks[question.id]
-                      ? gradeAnswer(question, answers[question.id])
+                    checked: !!tutorChecks[currentQuestion.id],
+                    correct: tutorChecks[currentQuestion.id]
+                      ? gradeAnswer(currentQuestion, answers[currentQuestion.id])
                       : null,
-                    onCheck: () => setTutorChecks(prev => ({ ...prev, [question.id]: true })),
+                    onCheck: () => setTutorChecks(prev => ({ ...prev, [currentQuestion.id]: true })),
                     onReset: () => setTutorChecks((prev) => {
                       const next = { ...prev };
-                      delete next[question.id];
+                      delete next[currentQuestion.id];
                       return next;
                     }),
                   }
@@ -1939,17 +2006,95 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
           />
           <button
             type="button"
-            onClick={() => toggleFlag(question.id)}
-            className={`mt-1.5 flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs transition-colors ${
-              flagged.has(question.id)
+            onClick={() => toggleFlag(currentQuestion.id)}
+            className={`mt-2 flex min-h-[44px] items-center gap-1 rounded-lg px-3 text-sm transition-colors ${
+              flagged.has(currentQuestion.id)
                 ? 'bg-amber-100 text-amber-700'
                 : 'text-gray-400 hover:bg-gray-100 hover:text-gray-600'
             }`}
           >
-            {flagged.has(question.id) ? '🚩 已標記複查' : '🏳️ 標記稍後複查'}
+            {flagged.has(currentQuestion.id) ? '🚩 已標記複查' : '🏳️ 標記稍後複查'}
           </button>
         </div>
-      ))}
+      )}
+
+      {/* 交卷前未答確認 */}
+      {confirmSubmit && unansweredQuestions.length > 0 && (
+        <div ref={confirmSubmitRef} className="scroll-mb-[120px] rounded-2xl border-2 border-amber-300 bg-amber-50 p-5">
+          <p className="text-lg font-bold text-amber-900">
+            還有
+            {' '}
+            {unansweredQuestions.length}
+            {' '}
+            題未作答，確定交卷嗎？
+          </p>
+          <div className="mt-4 flex gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                const first = displayQuestions.findIndex(q => q.id === unansweredQuestions[0]!.id);
+                goToQuestion(first >= 0 ? first : 0);
+              }}
+              className="min-h-[56px] flex-1 rounded-xl border-2 border-amber-300 bg-white text-lg font-bold text-amber-800 transition-colors hover:bg-amber-100"
+            >
+              回去作答
+            </button>
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => {
+                setConfirmSubmit(false);
+                void handleSubmit(true);
+              }}
+              className="min-h-[56px] flex-1 rounded-xl bg-amber-500 text-lg font-bold text-white transition-colors hover:bg-amber-600 disabled:opacity-50"
+            >
+              {isSubmitting ? '提交中…' : '仍要交卷'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 底部導覽：上一題 / 下一題（最後一題顯示交卷） */}
+      <nav className="sticky bottom-3 z-10 flex gap-3 rounded-2xl border bg-white/95 p-2.5 shadow-lg backdrop-blur-sm">
+        <button
+          type="button"
+          disabled={safeIndex === 0}
+          onClick={() => goToQuestion(safeIndex - 1)}
+          className="min-h-[66px] flex-[0_0_28%] rounded-xl border-2 border-gray-200 bg-white text-xl font-bold text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-35"
+        >
+          上一題
+        </button>
+        {safeIndex < displayQuestions.length - 1
+          ? (
+              <button
+                type="button"
+                onClick={() => goToQuestion(safeIndex + 1)}
+                className="min-h-[66px] flex-1 rounded-xl bg-emerald-500 text-[22px] font-bold text-white shadow-sm transition-colors hover:bg-emerald-600"
+              >
+                下一題
+              </button>
+            )
+          : tutorMode
+            ? (
+                <button
+                  type="button"
+                  disabled
+                  className="min-h-[66px] flex-1 rounded-xl bg-gray-200 text-[22px] font-bold text-gray-400"
+                >
+                  最後一題
+                </button>
+              )
+            : (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={requestSubmit}
+                  className="min-h-[66px] flex-1 rounded-xl bg-emerald-500 text-[22px] font-bold text-white shadow-sm transition-colors hover:bg-emerald-600 disabled:opacity-50"
+                >
+                  {isSubmitting ? '提交中…' : '交卷'}
+                </button>
+              )}
+      </nav>
 
     </div>
   );

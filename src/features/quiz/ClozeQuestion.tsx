@@ -72,7 +72,7 @@ export function ClozeQuestion({ body, value, onChange, correctAnswers, onHintUse
 
   return (
     <div>
-      <p className="text-base leading-loose text-gray-800">
+      <p className="text-xl leading-loose text-gray-800">
         {segments.map(seg => seg.kind === 'text'
           ? <span key={`t-${seg.text}-${segments.indexOf(seg)}`}>{seg.text}</span>
           : (() => {
@@ -97,20 +97,20 @@ export function ClozeQuestion({ body, value, onChange, correctAnswers, onHintUse
                     value={value?.[seg.index] ?? ''}
                     onChange={e => handleBlankChange(seg.index, e.target.value)}
                     onBlur={() => handleBlankBlur(seg.index)}
-                    className={`mx-1 inline-block w-24 rounded-md border-2 px-2 py-0.5 text-center text-base outline-none transition-colors ${stateClass}`}
+                    className={`mx-1 inline-block min-h-[48px] w-32 max-w-[60vw] rounded-md border-2 px-2 py-1.5 text-center text-xl outline-none transition-colors ${stateClass}`}
                   />
                   {hintAvailable && !isHinted && (
                     <button
                       type="button"
                       onClick={() => handleUseHint(seg.index)}
                       title="提示（用過後這格最高只算半分）"
-                      className="text-sm text-amber-500 transition-colors hover:text-amber-600"
+                      className="flex min-h-[44px] min-w-[44px] items-center justify-center text-xl text-amber-500 transition-colors hover:text-amber-600"
                     >
                       💡
                     </button>
                   )}
                   {isHinted && hintOptions[seg.index] && (
-                    <span className="text-xs text-amber-700">
+                    <span className="text-base text-amber-700">
                       （提示：
                       {hintOptions[seg.index]!.join('／')}
                       ）
@@ -121,7 +121,7 @@ export function ClozeQuestion({ body, value, onChange, correctAnswers, onHintUse
             })())}
       </p>
       {totalBlanks > 0 && touched.size > 0 && (
-        <p className="mt-2 text-xs text-muted-foreground">
+        <p className="mt-2 text-base text-muted-foreground">
           答對
           {' '}
           {correctCount}

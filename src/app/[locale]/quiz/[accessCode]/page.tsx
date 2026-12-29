@@ -109,7 +109,7 @@ export default async function QuizTakePage({ params }: { params: { accessCode: s
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-indigo-50/60 via-white to-emerald-50/30 pb-24 pt-10 md:py-16 md:pb-24">
+    <div className="min-h-screen bg-gradient-to-b from-indigo-50/60 via-white to-emerald-50/30 pb-10 pt-6 md:py-10 md:pb-14">
       <div className="mx-auto max-w-2xl px-4">
         {/* 考試模式／不顯示解答時，答案欄位在 server 端就拿掉，不會出現在 RSC payload */}
         <QuizTaker quiz={quiz} questions={prepareQuestionsForTaker(quiz, questions)} />

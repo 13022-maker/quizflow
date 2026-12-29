@@ -92,19 +92,23 @@ test.describe('Quiz Take（學生公開作答）', () => {
     // 1. 訪問學生公開連結
     await page.goto(`${baseURL}/zh/quiz/${ACCESS_CODE}`);
 
-    // 2. 驗證標題與題目都渲染出來
+    // 2. 驗證標題與第 1 題渲染出來（一畫面一題，第 2 題尚未顯示）
     await expect(page.getByRole('heading', { name: 'E2E 測試題' })).toBeVisible();
     await expect(page.getByText('一加一等於多少？')).toBeVisible();
-    await expect(page.getByText('台北是台灣的首都')).toBeVisible();
+    await expect(page.getByText('台北是台灣的首都')).toHaveCount(0);
 
     // 3. 第 1 題：點包住「二」這個選項的 label（input 有 sr-only，要 click label 觸發）
     await page.locator('label').filter({ hasText: /^二$/ }).click();
 
-    // 4. 第 2 題：點「正確」label（是非題預設 options）
+    // 4. 下一題 → 第 2 題：點「正確」label（是非題預設 options）
+    await page.getByRole('button', { name: '下一題' }).click();
+
+    await expect(page.getByText('台北是台灣的首都')).toBeVisible();
+
     await page.locator('label').filter({ hasText: /^正確$/ }).click();
 
-    // 5. 送出
-    await page.getByRole('button', { name: '送出作答' }).click();
+    // 5. 最後一題交卷
+    await page.getByRole('button', { name: '交卷' }).click();
 
     // 6. 驗證分數頁：「作答完成」+ 100/100
     await expect(page.getByText('作答完成')).toBeVisible();

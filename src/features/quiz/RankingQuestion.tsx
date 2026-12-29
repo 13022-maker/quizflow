@@ -70,5 +70,10 @@ export function RankingQuestion({ questionId, options, value, onChange }: Props)
     };
   }, [survey, questionId, onChange]);
 
-  return <Survey model={survey} />;
+  // 字體與拖拉列高放大（SurveyJS widget 用任意變體覆寫其 class）
+  return (
+    <div className="text-lg [&_.sd-ranking-item]:min-h-[56px] [&_.sd-ranking-item]:text-lg">
+      <Survey model={survey} />
+    </div>
+  );
 }

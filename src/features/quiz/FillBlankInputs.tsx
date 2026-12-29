@@ -21,8 +21,8 @@ export function FillBlankInputs({ count, value, onChange }: Props) {
   };
 
   return (
-    <div className="space-y-2">
-      <p className="text-sm text-gray-500">
+    <div className="space-y-2.5">
+      <p className="text-base text-gray-500">
         本題有
         {' '}
         {count}
@@ -32,7 +32,7 @@ export function FillBlankInputs({ count, value, onChange }: Props) {
       {values.map((text, i) => (
         // eslint-disable-next-line react/no-array-index-key -- 空格順序固定，index 即穩定 key
         <label key={i} className="flex items-center gap-2">
-          <span className="w-10 shrink-0 text-sm font-medium text-gray-600">{`(${i + 1})`}</span>
+          <span className="w-10 shrink-0 text-lg font-medium text-gray-600">{`(${i + 1})`}</span>
           <input
             type="text"
             value={text}
@@ -40,7 +40,7 @@ export function FillBlankInputs({ count, value, onChange }: Props) {
             aria-label={`第 ${i + 1} 格`}
             placeholder={`第 ${i + 1} 格答案`}
             autoComplete="off"
-            className="min-w-0 flex-1 rounded-xl border-2 border-gray-100 bg-gray-50/50 px-4 py-2.5 text-base text-gray-800 placeholder:text-gray-400 focus:border-emerald-400 focus:bg-white focus:outline-none"
+            className="min-h-[56px] min-w-0 flex-1 rounded-xl border-2 border-gray-100 bg-gray-50/50 px-4 py-3 text-xl text-gray-800 placeholder:text-gray-400 focus:border-emerald-400 focus:bg-white focus:outline-none"
           />
         </label>
       ))}
