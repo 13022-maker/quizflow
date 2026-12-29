@@ -145,15 +145,15 @@ function QuestionItem({
   };
 
   return (
-    <div className="rounded-2xl border border-white/80 bg-white/90 p-5 shadow-sm backdrop-blur-sm sm:p-6">
-      <div className="mb-4 flex items-start gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-600 text-base font-bold text-white shadow-sm">
+    <div className="rounded-2xl border border-white/80 bg-white/90 p-4 shadow-sm backdrop-blur-sm sm:p-6">
+      <div className="mb-3 flex items-start gap-3">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-600 text-base font-bold text-white shadow-sm">
           {index + 1}
         </span>
         {question.type !== 'cloze' && (
           <QuestionBody
             text={multiBlankCount > 0 ? numberBlanks(question.body) : question.body}
-            className="min-w-0 flex-1 text-[22px] font-semibold leading-relaxed sm:text-2xl"
+            className="min-w-0 flex-1 text-[20px] font-semibold leading-[1.45] sm:text-2xl sm:leading-relaxed"
           />
         )}
       </div>
@@ -197,11 +197,11 @@ function QuestionItem({
 
       {/* 單選題 / 是非題 / 聽力題（聽力題選項邏輯等同單選） */}
       {(question.type === 'single_choice' || question.type === 'true_false' || question.type === 'listening') && (
-        <div className="space-y-2.5">
+        <div className="space-y-2">
           {options.map(opt => (
             <label
               key={opt.id}
-              className={`flex min-h-[68px] cursor-pointer items-center gap-3.5 rounded-xl border-2 px-4 py-3 transition-all ${
+              className={`flex min-h-[56px] cursor-pointer items-center gap-3 rounded-xl border-2 px-4 py-2.5 transition-all ${
                 answer === opt.id
                   ? 'border-emerald-400 bg-emerald-50/80 shadow-sm'
                   : 'border-gray-100 bg-gray-50/50 hover:border-gray-200 hover:bg-gray-50'
@@ -227,7 +227,7 @@ function QuestionItem({
                   </svg>
                 )}
               </span>
-              <span className="min-w-0 break-words text-xl leading-snug text-gray-800">
+              <span className="min-w-0 break-words text-[19px] leading-snug text-gray-800">
                 {opt.text}
               </span>
             </label>
@@ -237,14 +237,14 @@ function QuestionItem({
 
       {/* 多選題 */}
       {question.type === 'multiple_choice' && (
-        <div className="space-y-2.5">
+        <div className="space-y-2">
           <p className="mb-2 text-base text-gray-500">可選多個答案</p>
           {options.map((opt) => {
             const checked = Array.isArray(answer) && answer.includes(opt.id);
             return (
               <label
                 key={opt.id}
-                className={`flex min-h-[68px] cursor-pointer items-center gap-3.5 rounded-xl border-2 px-4 py-3 transition-all ${
+                className={`flex min-h-[56px] cursor-pointer items-center gap-3 rounded-xl border-2 px-4 py-2.5 transition-all ${
                   checked
                     ? 'border-emerald-400 bg-emerald-50/80 shadow-sm'
                     : 'border-gray-100 bg-gray-50/50 hover:border-gray-200 hover:bg-gray-50'
@@ -267,7 +267,7 @@ function QuestionItem({
                     </svg>
                   )}
                 </span>
-                <span className="min-w-0 break-words text-xl leading-snug text-gray-800">{opt.text}</span>
+                <span className="min-w-0 break-words text-[19px] leading-snug text-gray-800">{opt.text}</span>
               </label>
             );
           })}
@@ -1879,7 +1879,7 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
 
       {/* ── 精簡進度列（sticky）：第 X 題/共 Y 題 + 計時器 + 題號格開關 ── */}
       <div ref={questionTopRef} className="h-0 scroll-mt-2" />
-      <div className="sticky top-0 z-10 -mx-4 border-b bg-white/95 px-4 py-3 shadow-sm backdrop-blur-sm">
+      <div className="sticky top-0 z-10 -mx-4 border-b bg-white/95 px-4 py-2.5 shadow-sm backdrop-blur-sm">
         <div className="flex items-center gap-3">
           <span className="shrink-0 text-lg font-bold tabular-nums text-gray-800">
             第
@@ -1919,7 +1919,7 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
             {showNavGrid ? '▲' : '▼'}
           </button>
         </div>
-        <div className="mt-2.5 h-3 overflow-hidden rounded-full bg-gray-100">
+        <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-gray-100">
           <div
             className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-emerald-500 transition-all duration-300"
             style={{ width: `${progressPercent}%` }}
@@ -2057,12 +2057,12 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
       )}
 
       {/* 底部導覽：上一題 / 下一題（最後一題顯示交卷） */}
-      <nav className="sticky bottom-3 z-10 flex gap-3 rounded-2xl border bg-white/95 p-2.5 shadow-lg backdrop-blur-sm">
+      <nav className="sticky bottom-3 z-10 flex gap-3 rounded-2xl border bg-white/95 p-2 shadow-lg backdrop-blur-sm">
         <button
           type="button"
           disabled={safeIndex === 0}
           onClick={() => goToQuestion(safeIndex - 1)}
-          className="min-h-[66px] flex-[0_0_28%] rounded-xl border-2 border-gray-200 bg-white text-xl font-bold text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-35"
+          className="min-h-[60px] flex-[0_0_28%] rounded-xl border-2 border-gray-200 bg-white text-xl font-bold text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-35"
         >
           上一題
         </button>
@@ -2071,7 +2071,7 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
               <button
                 type="button"
                 onClick={() => goToQuestion(safeIndex + 1)}
-                className="min-h-[66px] flex-1 rounded-xl bg-emerald-500 text-[22px] font-bold text-white shadow-sm transition-colors hover:bg-emerald-600"
+                className="min-h-[60px] flex-1 rounded-xl bg-emerald-500 text-[22px] font-bold text-white shadow-sm transition-colors hover:bg-emerald-600"
               >
                 下一題
               </button>
@@ -2081,7 +2081,7 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
                 <button
                   type="button"
                   disabled
-                  className="min-h-[66px] flex-1 rounded-xl bg-gray-200 text-[22px] font-bold text-gray-400"
+                  className="min-h-[60px] flex-1 rounded-xl bg-gray-200 text-[22px] font-bold text-gray-400"
                 >
                   最後一題
                 </button>
@@ -2091,7 +2091,7 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
                   type="button"
                   disabled={isSubmitting}
                   onClick={requestSubmit}
-                  className="min-h-[66px] flex-1 rounded-xl bg-emerald-500 text-[22px] font-bold text-white shadow-sm transition-colors hover:bg-emerald-600 disabled:opacity-50"
+                  className="min-h-[60px] flex-1 rounded-xl bg-emerald-500 text-[22px] font-bold text-white shadow-sm transition-colors hover:bg-emerald-600 disabled:opacity-50"
                 >
                   {isSubmitting ? '提交中…' : '交卷'}
                 </button>
