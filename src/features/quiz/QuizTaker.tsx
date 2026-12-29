@@ -1980,7 +1980,9 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
 
       {/* 目前題目（一畫面一題） */}
       {currentQuestion && (
-        <div key={currentQuestion.id} id={`q-${currentQuestion.id}`}>
+        // pb 預留底部 sticky 導覽列高度（約 88px + 間距）：捲到底時
+        // 最後一個選項與標記列完整露出在導覽列上方，不被蓋住
+        <div key={currentQuestion.id} id={`q-${currentQuestion.id}`} className="pb-[104px]">
           <QuestionItem
             question={currentQuestion}
             index={safeIndex}

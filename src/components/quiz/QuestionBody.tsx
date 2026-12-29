@@ -12,7 +12,8 @@ type Props = {
 
 /**
  * 題目文字渲染：一般文字保留換行（whitespace-pre-wrap），
- * markdown 圍欄程式碼區塊（```cpp ... ```）渲染成等寬 <pre><code>，保留縮排、可水平捲動。
+ * markdown 圍欄程式碼區塊（```cpp ... ```）渲染成等寬 <pre><code>，保留縮排；
+ * 長行自動換行（pre-wrap + overflow-wrap anywhere），手機上不截斷、不必水平捲動找尾巴。
  *
  * 安全性：全部走 React 文字節點（自動 escape），不使用 dangerouslySetInnerHTML，
  * 題目內容即使含 <script> 或 HTML 也只會被當成純文字顯示。
@@ -53,7 +54,7 @@ export function QuestionBody({ text, className, as = 'div', prefix }: Props) {
             key={i}
             data-testid="question-code-block"
             data-lang={seg.lang || undefined}
-            className="my-2 overflow-x-auto whitespace-pre rounded-lg border border-slate-200 bg-slate-50 p-3 text-left font-mono text-[13px] font-normal leading-relaxed text-slate-800 sm:text-sm"
+            className="my-2 whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 text-left font-mono text-[15px] font-normal leading-relaxed text-slate-800 [overflow-wrap:anywhere] sm:text-sm"
           >
             <code>{seg.code}</code>
           </pre>

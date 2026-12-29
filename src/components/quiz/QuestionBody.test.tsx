@@ -22,6 +22,9 @@ describe('QuestionBody', () => {
     expect(pre.tagName).toBe('PRE');
     expect(pre).toHaveAttribute('data-lang', 'cpp');
     expect(pre).toHaveClass('font-mono');
+    // 長行自動換行，手機上不截斷（不用水平捲動找程式碼尾巴）
+    expect(pre).toHaveClass('whitespace-pre-wrap');
+    expect(pre).toHaveClass('[overflow-wrap:anywhere]');
     expect(pre.querySelector('code')!).toHaveTextContent('int main() {\n    cout << 6;\n}', { normalizeWhitespace: false });
     expect(screen.getByText('下列 C++ 程式的輸出為何？')).toBeInTheDocument();
     expect(container).not.toHaveTextContent(/```/);
