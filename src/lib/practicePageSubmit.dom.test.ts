@@ -143,6 +143,93 @@ describe('選擇題練習頁：線上送出', () => {
 
     expect(doc.querySelector('a.classroom')).toBeNull();
   });
+
+  it('重新整理頁面後保留已選答案、班級姓名與同一個 sessionId，不產生重複送出', async () => {
+    const sharedStorage = new Map<string, string>();
+    const makeStorage = () => ({
+      getItem: (k: string) => sharedStorage.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        sharedStorage.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        sharedStorage.delete(k);
+      },
+      clear: () => {
+        sharedStorage.clear();
+      },
+      key: (i: number) => Array.from(sharedStorage.keys())[i] ?? null,
+      get length() {
+        return sharedStorage.size;
+      },
+    });
+
+    const pageHtml = injectPracticePageConfig(html, { ...CONFIG, shareId: 24 });
+    const loadWithStorage = () => {
+      const fetchCalls: FetchCall[] = [];
+      const dom = new JSDOM(pageHtml, {
+        url: 'https://quizflow.example/api/p/24',
+        runScripts: 'dangerously',
+        beforeParse(window) {
+          window.scrollTo = () => {};
+          Object.defineProperty(window, 'localStorage', { value: makeStorage(), configurable: true });
+          (window.navigator as unknown as { sendBeacon: unknown }).sendBeacon = () => true;
+          (window as unknown as { fetch: unknown }).fetch = (url: string, init: { body: string }) => {
+            if (url === CONFIG.submitEndpoint) {
+              fetchCalls.push({ url, body: JSON.parse(init.body) });
+            }
+            return Promise.resolve({
+              ok: true,
+              status: 200,
+              json: () => Promise.resolve(SERVER_RESPONSE),
+            });
+          };
+        },
+      });
+      return { doc: dom.window.document, fetchCalls };
+    };
+
+    // 第一次開頁：填班級姓名、答完第 1 題後重新整理
+    const first = loadWithStorage();
+
+    expect((first.doc.querySelector('.offline-only') as HTMLElement).hidden).toBe(true);
+
+    const cls1 = first.doc.getElementById('classInput') as HTMLInputElement;
+    const nm1 = first.doc.getElementById('nameInput') as HTMLInputElement;
+    cls1.value = '資二戊';
+    cls1.dispatchEvent(new first.doc.defaultView!.Event('input'));
+    nm1.value = '王小明';
+    nm1.dispatchEvent(new first.doc.defaultView!.Event('input'));
+    (first.doc.querySelectorAll('#qcard .opt')[1] as HTMLElement).click();
+
+    const savedAfterQ1 = JSON.parse(sharedStorage.get('qf_practice_v1_24')!);
+
+    expect(savedAfterQ1.sid).toBeTruthy();
+    expect(savedAfterQ1.answered).toEqual([1, -1]);
+
+    // 模擬重新整理：答案、姓名、班級與 SID 全部保留
+    const second = loadWithStorage();
+
+    expect((second.doc.getElementById('classInput') as HTMLInputElement).value).toBe('資二戊');
+    expect((second.doc.getElementById('nameInput') as HTMLInputElement).value).toBe('王小明');
+    expect(second.doc.getElementById('qcard')!).toHaveClass('answered');
+
+    // 接著答第 2 題並送出
+    (second.doc.getElementById('nextBtn') as HTMLElement).click();
+    (second.doc.querySelectorAll('#qcard .opt')[0] as HTMLElement).click();
+    (second.doc.getElementById('toEnd') as HTMLElement).click();
+    (second.doc.getElementById('submitScoreBtn') as HTMLElement).click();
+    await flush();
+
+    expect(second.fetchCalls).toHaveLength(1);
+    expect(second.fetchCalls[0]!.body.sessionId).toBe(savedAfterQ1.sid);
+
+    // 送出後再重新整理：直接顯示已送出結果，不能再重複送出
+    const third = loadWithStorage();
+
+    expect(third.doc.getElementById('submitScoreBtn')).toBeNull();
+    expect(third.doc.querySelector('.qf-ok')?.textContent).toContain('已送出成績給老師');
+    expect((third.doc.getElementById('classInput') as HTMLInputElement).disabled).toBe(true);
+  });
 });
 
 describe('填空練習頁：線上送出', () => {

@@ -123,6 +123,7 @@ export function selectPracticeQuestions(
 export const PRACTICE_PAGE_CONFIG_MARKER = '<!--qf-practice-config-->';
 
 export type PracticePageRuntimeConfig = {
+  shareId?: number; // 分享頁 ID（用於 localStorage key 區隔不同練習頁）
   endpoint: string; // 作答事件 POST 網址
   signupUrl: string; // 身分選「老師」時顯示的 QuizFlow 註冊連結
   submitEndpoint?: string; // 「確認送出」成績回傳網址（/api/p/[id]/submit）；沒有就不顯示班級姓名欄與送出按鈕
@@ -301,7 +302,7 @@ ${PRACTICE_PAGE_SUBMIT_CSS}
   <div class="qcard" id="qcard"></div>
 
   <div class="kbdhint">鍵盤操作　<kbd>←</kbd>/<kbd>→</kbd> 或 <kbd>↑</kbd>/<kbd>↓</kbd> 切換題目　·　<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> 選擇選項</div>
-  <div class="foot">📘 免登入、不計時，答題後立即顯示對錯。這份頁面是獨立檔案，離線也能開；把它放到任何網頁空間都能用。<br>由 QuizFlow 提供 · 從測驗匯出</div>
+  <div class="foot">📘 免登入、不計時，答題後立即顯示對錯。<span class="offline-only">這份頁面是獨立檔案，離線也能開；把它放到任何網頁空間都能用。</span><br>由 QuizFlow 提供 · 從測驗匯出</div>
 </div>
 
 <script>
@@ -343,14 +344,73 @@ ${PRACTICE_PAGE_SUBMIT_CSS}
     try{ if(window.crypto&&crypto.randomUUID) return crypto.randomUUID(); }catch(e){}
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16);});
   }
-  var SID=uuid(); /* 每次開頁 = 一次作答 session，只存在記憶體，不用 cookie */
+  /* 線上分享版以 shareId 區隔 localStorage，保存 SID 與作答進度，防重新整理遺失答案或產生新 SID 重複送出 */
+  function getShareKey(){
+    if(!CFG) return '';
+    if(CFG.shareId!==undefined&&CFG.shareId!==null&&String(CFG.shareId)) return 'qf_practice_v1_'+String(CFG.shareId);
+    var src=String(CFG.submitEndpoint||CFG.endpoint||'');
+    var parts=src.split('/p/');
+    if(parts.length<2) return '';
+    var rest=parts[1];
+    var sidPart=rest.split('/')[0].split('?')[0].split('#')[0];
+    return sidPart?'qf_practice_v1_'+sidPart:'';
+  }
+  var STORAGE_KEY=getShareKey();
+  var savedState=null;
+  if(STORAGE_KEY){
+    try{
+      var raw=window.localStorage.getItem(STORAGE_KEY);
+      if(raw) savedState=JSON.parse(raw);
+    }catch(e){ savedState=null; }
+  }
+  var SID=(savedState&&typeof savedState.sid==='string'&&savedState.sid)?savedState.sid:uuid();
+  if(savedState&&Array.isArray(savedState.answered)&&savedState.answered.length===QUESTIONS.length){
+    for(var si=0;si<QUESTIONS.length;si++){
+      var sv=savedState.answered[si];
+      if(typeof sv==='number'&&sv>=-1&&sv<QUESTIONS[si].options.length) answered[si]=sv;
+    }
+  }
+  if(savedState&&typeof savedState.cur==='number'&&savedState.cur>=0&&savedState.cur<QUESTIONS.length){
+    cur=savedState.cur;
+  }
+  if(answered.every(function(x){ return x!==-1; })){ completed=true; }
 ${PRACTICE_PAGE_SUBMIT_CLIENT_JS}
-  /* 線上分享版才啟用班級姓名欄與「確認送出」；離線檔 ONLINE_SUBMIT=false，結束畫面維持原樣 */
+  /* 線上分享版才啟用班級姓名欄與「確認送出」，並隱藏寫給老師看的離線檔案說明 */
   var ONLINE_SUBMIT=!!qfSubmitEndpoint();
+  if(CFG){
+    var offEl=document.querySelector('.offline-only');
+    if(offEl) offEl.hidden=true;
+  }
   var classInput=document.getElementById('classInput');
   var nameInput=document.getElementById('nameInput');
   if(ONLINE_SUBMIT) document.getElementById('studentInfo').hidden=false;
   var submitState={sending:false,result:null,error:''};
+  if(savedState){
+    if(typeof savedState.className==='string') classInput.value=savedState.className;
+    if(typeof savedState.studentName==='string') nameInput.value=savedState.studentName;
+    if(savedState.submitResult&&typeof savedState.submitResult==='object'){
+      submitState.result=savedState.submitResult;
+      classInput.disabled=true;
+      nameInput.disabled=true;
+    }
+  }
+  function saveState(){
+    if(!STORAGE_KEY) return;
+    try{
+      window.localStorage.setItem(STORAGE_KEY,JSON.stringify({
+        sid:SID,
+        answered:answered,
+        cur:cur,
+        showEnd:showEnd,
+        className:classInput?classInput.value:'',
+        studentName:nameInput?nameInput.value:'',
+        submitResult:submitState.result||null
+      }));
+    }catch(e){}
+  }
+  saveState();
+  if(classInput) classInput.addEventListener('input',saveState);
+  if(nameInput) nameInput.addEventListener('input',saveState);
   function send(payload){
     if(!CFG||!CFG.endpoint) return;
     try{
@@ -488,6 +548,7 @@ ${PRACTICE_PAGE_SUBMIT_CLIENT_JS}
   function selectOption(qi,oi){
     if(answered[qi]!==-1) return; /* 已作答過就不能再改,維持第一次作答的結果 */
     answered[qi]=oi;
+    saveState();
     var q=QUESTIONS[qi];
     send({
       type:'answer',
@@ -510,6 +571,7 @@ ${PRACTICE_PAGE_SUBMIT_CLIENT_JS}
     if(i<0||i>=QUESTIONS.length) return;
     showEnd=false;
     cur=i;
+    saveState();
     enterQuestion(i);
     renderQuestion();
   }
@@ -575,7 +637,7 @@ ${PRACTICE_PAGE_SUBMIT_CLIENT_JS}
     qfSubmit({sessionId:SID,className:cls,studentName:nm,answers:answered.slice()},function(err,data){
       submitState.sending=false;
       if(err){ submitState.error=err; }
-      else{ submitState.result=data; classInput.disabled=true; nameInput.disabled=true; }
+      else{ submitState.result=data; classInput.disabled=true; nameInput.disabled=true; saveState(); }
       if(showEnd) renderEnd(true);
     });
   }
@@ -584,6 +646,7 @@ ${PRACTICE_PAGE_SUBMIT_CLIENT_JS}
      注意 addEventListener 會傳 event 物件進來，所以用嚴格等於判斷 */
   function renderEnd(keepScroll){
     showEnd=true;
+    saveState();
     leaveCurrent();
     var n=QUESTIONS.length, c=correctCount(), wrong=[];
     for(var i=0;i<n;i++){ if(answered[i]!==-1&&answered[i]!==QUESTIONS[i].correctIndex) wrong.push(i); }
@@ -665,7 +728,8 @@ ${PRACTICE_PAGE_SUBMIT_CLIENT_JS}
     }
   });
 
-  renderQuestion();
+  if(submitState.result||(savedState&&savedState.showEnd&&completed)){ renderEnd(true); }
+  else{ renderQuestion(); }
 })();
 </script>
 </body>

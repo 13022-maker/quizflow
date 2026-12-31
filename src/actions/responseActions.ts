@@ -73,11 +73,13 @@ async function submitQuizResponseInner(data: SubmitInput): Promise<SubmitResult 
     return { error: parsed.error };
   }
 
-  const { quizId, studentName, studentEmail, answers, leaveCount, durationSec, honeypot } = parsed.data;
+  const { quizId, studentName, studentEmail, answers, leaveCount, durationSec, honeypot, attemptToken } = parsed.data;
 
-  // 取得測驗設定（用於 server-side 驗證作答次數 + 拿 ownerId 判斷 AI 評分權限）
+  // 取得測驗設定（驗證測驗狀態、截止時間、作答次數 + 拿 ownerId 判斷 AI 評分權限）
   const [quiz] = await db
     .select({
+      status: quizSchema.status,
+      expiresAt: quizSchema.expiresAt,
       allowedAttempts: quizSchema.allowedAttempts,
       ownerId: quizSchema.ownerId,
       showAnswers: quizSchema.showAnswers,
@@ -86,12 +88,16 @@ async function submitQuizResponseInner(data: SubmitInput): Promise<SubmitResult 
     .where(eq(quizSchema.id, quizId))
     .limit(1);
 
-  // Server-side 驗證：有 email 且測驗限制作答次數時才檢查
-  if (quiz?.allowedAttempts && studentEmail) {
-    const attemptCount = await checkAttemptCount(quizId, studentEmail);
-    if (attemptCount >= quiz.allowedAttempts) {
-      return { error: '您已達到作答上限，無法再次提交。' };
-    }
+  if (!quiz) {
+    return { error: '找不到此測驗，請確認連結是否正確' };
+  }
+
+  if (quiz.status !== 'published') {
+    return { error: '此測驗尚未開放或已關閉，無法提交答案' };
+  }
+
+  if (quiz.expiresAt && new Date(quiz.expiresAt) < new Date()) {
+    return { error: '此測驗已超過截止時間，無法提交答案' };
   }
 
   // 取得所有題目的正確答案與配分
@@ -102,6 +108,61 @@ async function submitQuizResponseInner(data: SubmitInput): Promise<SubmitResult 
 
   if (questions.length === 0) {
     return { error: '找不到題目，請重新整理頁面後再試一次' };
+  }
+
+  // 冪等檢查：同一個 attemptToken 重送時直接回傳既有成績，不重跑 AI 批改也不寫出重複紀錄
+  const loadExistingByToken = async (): Promise<SubmitResult | null> => {
+    if (!attemptToken) {
+      return null;
+    }
+    const [existing] = await db
+      .select()
+      .from(responseSchema)
+      .where(and(eq(responseSchema.quizId, quizId), eq(responseSchema.attemptToken, attemptToken)))
+      .limit(1);
+    if (!existing) {
+      return null;
+    }
+    const existingAnswers = await db
+      .select()
+      .from(answerSchema)
+      .where(eq(answerSchema.responseId, existing.id));
+    const answerByQId = new Map(existingAnswers.map(a => [a.questionId, a]));
+    const restoredDetails: SubmitResult['details'] = questions.map((q) => {
+      const a = answerByQId.get(q.id);
+      const isCorrect = a ? a.isCorrect : false;
+      const meta = a?.gradingMeta;
+      const awardedPoints = meta
+        ? meta.aiScore
+        : (isCorrect ? q.points : 0);
+      return {
+        questionId: q.id,
+        isCorrect,
+        points: q.points,
+        awardedPoints,
+        ...(meta?.reason ? { aiReason: meta.reason } : {}),
+      };
+    });
+    return {
+      responseId: existing.id,
+      score: existing.score ?? 0,
+      totalPoints: existing.totalPoints ?? 0,
+      details: restoredDetails,
+      ...(quiz.showAnswers && { answerKey: questions.map(answerKeyFor) }),
+    };
+  };
+
+  const existingResult = await loadExistingByToken();
+  if (existingResult) {
+    return existingResult;
+  }
+
+  // Server-side 驗證：有 email 且測驗限制作答次數時才檢查
+  if (quiz.allowedAttempts && studentEmail) {
+    const attemptCount = await checkAttemptCount(quizId, studentEmail);
+    if (attemptCount >= quiz.allowedAttempts) {
+      return { error: '您已達到作答上限，無法再次提交。' };
+    }
   }
 
   // 簡答題 AI 評分：擁有者 Pro 才啟用（學生作答端沒登入，用 quiz.ownerId 查方案）
@@ -261,41 +322,64 @@ async function submitQuizResponseInner(data: SubmitInput): Promise<SubmitResult 
   const aiSuspectReasons = detectAiSuspicion({ honeypot, durationSec, questionCount: questions.length });
   const finalScore = applyAiPenalty(score, aiSuspectReasons);
 
-  // 寫入 response
-  const [inserted] = await db
-    .insert(responseSchema)
-    .values({
-      quizId,
-      studentName: studentName || null,
-      studentEmail: studentEmail || null,
-      score: finalScore,
-      totalPoints,
-      leaveCount: leaveCount ?? 0,
-      durationSec: durationSec ?? null,
-      aiSuspectReasons,
-    })
-    .returning();
+  // 以 transaction 原子寫入 response + answer，避免 answer 寫入失敗留下空的 response
+  let inserted: typeof responseSchema.$inferSelect | undefined;
+  try {
+    inserted = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(responseSchema)
+        .values({
+          quizId,
+          studentName: studentName || null,
+          studentEmail: studentEmail || null,
+          score: finalScore,
+          totalPoints,
+          leaveCount: leaveCount ?? 0,
+          durationSec: durationSec ?? null,
+          aiSuspectReasons,
+          attemptToken: attemptToken ?? null,
+        })
+        .returning();
+
+      if (!row) {
+        return undefined;
+      }
+
+      // 寫入每題的 answer（簡答題附 gradingMeta，其他題型 gradingMeta=null）
+      const answerRows = questions
+        .filter(q => answers[q.id.toString()] !== undefined)
+        .map((q) => {
+          const detail = details.find(d => d.questionId === q.id)!;
+          return {
+            responseId: row.id,
+            questionId: q.id,
+            answer: answers[q.id.toString()] as string | string[],
+            isCorrect: detail.isCorrect,
+            gradingMeta: gradingMetaByQuestion.get(q.id) ?? null,
+          };
+        });
+
+      if (answerRows.length > 0) {
+        await tx.insert(answerSchema).values(answerRows);
+      }
+
+      return row;
+    });
+  } catch (txErr) {
+    // 並行重複送出撞到 (quiz_id, attempt_token) 唯一索引時，直接回傳既有紀錄
+    const errCode = (txErr as { code?: string; cause?: { code?: string } })?.code
+      ?? (txErr as { cause?: { code?: string } })?.cause?.code;
+    if (attemptToken && errCode === '23505') {
+      const raced = await loadExistingByToken();
+      if (raced) {
+        return raced;
+      }
+    }
+    throw txErr;
+  }
 
   if (!inserted) {
     return { error: '儲存失敗，請再試一次' };
-  }
-
-  // 寫入每題的 answer（簡答題附 gradingMeta，其他題型 gradingMeta=null）
-  const answerRows = questions
-    .filter(q => answers[q.id.toString()] !== undefined)
-    .map((q) => {
-      const detail = details.find(d => d.questionId === q.id)!;
-      return {
-        responseId: inserted.id,
-        questionId: q.id,
-        answer: answers[q.id.toString()] as string | string[],
-        isCorrect: detail.isCorrect,
-        gradingMeta: gradingMetaByQuestion.get(q.id) ?? null,
-      };
-    });
-
-  if (answerRows.length > 0) {
-    await db.insert(answerSchema).values(answerRows);
   }
 
   return {
@@ -303,7 +387,7 @@ async function submitQuizResponseInner(data: SubmitInput): Promise<SubmitResult 
     score: finalScore,
     totalPoints,
     details,
-    ...(quiz?.showAnswers && { answerKey: questions.map(answerKeyFor) }),
+    ...(quiz.showAnswers && { answerKey: questions.map(answerKeyFor) }),
   };
 }
 

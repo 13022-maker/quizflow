@@ -175,7 +175,7 @@ ${QF_CLASSROOM_TIP_LINE}      (resultUrl.indexOf('https://')===0||resultUrl.inde
 export const PRACTICE_PAGE_SUBMIT_CSS = `
   .studentinfo{margin-top:14px;background:var(--card);border:1px solid var(--blue-line);border-radius:14px;box-shadow:var(--shadow);padding:14px 18px;display:flex;gap:12px;flex-wrap:wrap}
   .studentinfo label{flex:1;min-width:140px;display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:700;color:var(--muted)}
-  .studentinfo input{padding:8px 10px;font-size:14.5px;font-family:inherit;border:1.5px solid var(--blue-line);border-radius:8px;color:var(--ink)}
+  .studentinfo input{padding:8px 10px;font-size:16px;font-family:inherit;border:1.5px solid var(--blue-line);border-radius:8px;color:var(--ink)}
   .studentinfo input:focus{outline:none;border-color:var(--blue)}
   .qf-classroom{margin-top:12px;text-align:center}
   .btn.classroom{display:inline-block;text-decoration:none;background:#1e8e3e;color:#fff;box-shadow:0 4px 12px rgba(30,142,62,.3)}

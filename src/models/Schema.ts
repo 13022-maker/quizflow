@@ -229,8 +229,14 @@ export const responseSchema = pgTable('response', {
   durationSec: integer('duration_sec'), // 從開啟作答頁到交卷的秒數（舊資料為 null）
   // 防 AI 代答標記理由（'honeypot' | 'too_fast'，見 src/libs/aiSuspicion.ts），空陣列 = 無疑慮
   aiSuspectReasons: text('ai_suspect_reasons').array().$type<string[]>().notNull().default(sql`'{}'::text[]`),
+  // 單次作答冪等權杖：重試交卷時帶同一個 token，避免網路抖動寫出重複 response
+  attemptToken: text('attempt_token'),
   submittedAt: timestamp('submitted_at', { mode: 'date' }).defaultNow().notNull(),
-});
+}, table => ({
+  quizAttemptTokenIdx: uniqueIndex('response_quiz_attempt_token_idx')
+    .on(table.quizId, table.attemptToken)
+    .where(sql`${table.attemptToken} IS NOT NULL`),
+}));
 
 // ---------- answers ----------
 // 一個 answer = 一題的作答內容

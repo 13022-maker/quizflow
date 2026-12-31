@@ -1386,6 +1386,61 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
 
   // 一畫面一題（精簡版面）：目前題號、題號格展開、交卷未答確認
   const [currentIndex, setCurrentIndex] = useState(0);
+
+  // 本地暫存（防手機重新整理遺失答案）+ 單次作答冪等權杖
+  const storageKey = `quizflow:quiz:${quiz.accessCode || quiz.id}`;
+  const attemptTokenRef = useRef<string>('');
+  const storageHydratedRef = useRef(false);
+
+  useEffect(() => {
+    const genToken = () => {
+      try {
+        if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+          return crypto.randomUUID();
+        }
+      } catch { /* fallback below */ }
+      return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    };
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (raw) {
+        const saved = JSON.parse(raw) as {
+          answers?: Record<number, string | string[]>;
+          clozeHints?: Record<number, number[]>;
+          studentName?: string;
+          studentEmail?: string;
+          currentIndex?: number;
+          attemptToken?: string;
+        };
+        if (saved && typeof saved === 'object') {
+          if (saved.answers && typeof saved.answers === 'object') {
+            setAnswers(saved.answers);
+          }
+          if (saved.clozeHints && typeof saved.clozeHints === 'object') {
+            setClozeHints(saved.clozeHints);
+          }
+          if (typeof saved.studentName === 'string') {
+            setStudentName(saved.studentName);
+          }
+          if (typeof saved.studentEmail === 'string') {
+            setStudentEmail(saved.studentEmail);
+          }
+          if (typeof saved.currentIndex === 'number' && Number.isInteger(saved.currentIndex)) {
+            const clamped = Math.max(0, Math.min(saved.currentIndex, Math.max(0, questions.length - 1)));
+            setCurrentIndex(clamped);
+          }
+          if (typeof saved.attemptToken === 'string' && saved.attemptToken.length > 0) {
+            attemptTokenRef.current = saved.attemptToken;
+          }
+        }
+      }
+    } catch { /* 無痕模式或儲存異常時靜默略過 */ }
+    if (!attemptTokenRef.current) {
+      attemptTokenRef.current = genToken();
+    }
+    storageHydratedRef.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storageKey]);
   const [showNavGrid, setShowNavGrid] = useState(false);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
   const questionTopRef = useRef<HTMLDivElement | null>(null);
@@ -1475,6 +1530,22 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
   const [tutorChecks, setTutorChecks] = useState<Record<number, boolean>>({});
 
   const [result, setResult] = useState<SubmitResult | null>(null);
+
+  useEffect(() => {
+    if (!storageHydratedRef.current || result) {
+      return;
+    }
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify({
+        answers,
+        clozeHints,
+        studentName,
+        studentEmail,
+        currentIndex,
+        attemptToken: attemptTokenRef.current,
+      }));
+    } catch { /* 靜默略過 */ }
+  }, [storageKey, answers, clozeHints, studentName, studentEmail, currentIndex, result]);
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -1590,12 +1661,17 @@ export function QuizTaker({ quiz, questions }: { quiz: Quiz; questions: Question
         leaveCount: preventLeave ? leaveCountRef.current : undefined,
         durationSec: Math.round((Date.now() - startedAtRef.current) / 1000),
         honeypot: honeypotRef.current || undefined,
+        attemptToken: attemptTokenRef.current || undefined,
       });
       // Server Action 改回傳結構化錯誤（不 throw），訊息才不會被 production 遮罩
       if ('error' in res) {
         setError(res.error);
         return;
       }
+      // 交卷成功：清除本地暫存
+      try {
+        window.localStorage.removeItem(storageKey);
+      } catch { /* 靜默略過 */ }
       // 交卷後才拿到正解（作答頁可能已在 server 端遮蔽答案），合併回題目給成績／錯題重做畫面使用
       if (res.answerKey) {
         setDisplayQuestions(prev => mergeAnswerKey(prev, res.answerKey!));

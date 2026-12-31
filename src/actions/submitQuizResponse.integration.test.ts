@@ -18,8 +18,8 @@ function nextOwner() {
   return `user_submit_test_${ownerSeq}`;
 }
 
-async function seedQuiz(ownerId: string) {
-  const [quiz] = await db.insert(quizSchema).values({ ownerId, title: '送出測試' }).returning();
+async function seedQuiz(ownerId: string, overrides?: Partial<typeof quizSchema.$inferInsert>) {
+  const [quiz] = await db.insert(quizSchema).values({ ownerId, title: '送出測試', status: 'published', ...overrides }).returning();
   return quiz!;
 }
 
@@ -27,7 +27,7 @@ describe('submitQuizResponse 邊界資料', () => {
   it('不存在的 quizId 回傳 { error }，不 throw', async () => {
     const res = await submitQuizResponse({ quizId: 999999, answers: { 1: 'a' } });
 
-    expect(res).toEqual({ error: '找不到題目，請重新整理頁面後再試一次' });
+    expect(res).toEqual({ error: '找不到此測驗，請確認連結是否正確' });
   });
 
   it('DB 層 throw（quizId 超出 int4 範圍）時回傳 { error } 並留不含個資的結構化 log', async () => {
@@ -151,5 +151,64 @@ describe('submitQuizResponse 邊界資料', () => {
     const trials = await db.select().from(userTrialSchema).where(eq(userTrialSchema.clerkUserId, ownerId));
 
     expect(trials).toHaveLength(1);
+  });
+
+  it('草稿或已關閉的測驗拒絕提交答案', async () => {
+    const draftQuiz = await seedQuiz(nextOwner(), { status: 'draft' });
+    const closedQuiz = await seedQuiz(nextOwner(), { status: 'closed' });
+
+    const draftRes = await submitQuizResponse({ quizId: draftQuiz.id, answers: { 1: 'a' } });
+    const closedRes = await submitQuizResponse({ quizId: closedQuiz.id, answers: { 1: 'a' } });
+
+    expect(draftRes).toEqual({ error: '此測驗尚未開放或已關閉，無法提交答案' });
+    expect(closedRes).toEqual({ error: '此測驗尚未開放或已關閉，無法提交答案' });
+  });
+
+  it('已超過截止時間（expiresAt）的測驗拒絕提交答案', async () => {
+    const past = new Date(Date.now() - 60_000);
+    const expiredQuiz = await seedQuiz(nextOwner(), { expiresAt: past });
+
+    const res = await submitQuizResponse({ quizId: expiredQuiz.id, answers: { 1: 'a' } });
+
+    expect(res).toEqual({ error: '此測驗已超過截止時間，無法提交答案' });
+  });
+
+  it('相同 attemptToken 重複提交時冪等回傳既有成績，不重複寫入 response', async () => {
+    const quiz = await seedQuiz(nextOwner());
+    const [q1] = await db.insert(questionSchema).values({
+      quizId: quiz.id,
+      type: 'single_choice',
+      body: 'Q1',
+      options: [{ id: 'a', text: 'A' }, { id: 'b', text: 'B' }],
+      correctAnswers: ['a'],
+      points: 10,
+      position: 0,
+    }).returning();
+
+    const token = 'attempt-idempotent-token-001';
+    const first = await submitQuizResponse({
+      quizId: quiz.id,
+      studentName: '重送學生',
+      answers: { [String(q1!.id)]: 'a' },
+      attemptToken: token,
+    });
+    const second = await submitQuizResponse({
+      quizId: quiz.id,
+      studentName: '重送學生',
+      answers: { [String(q1!.id)]: 'a' },
+      attemptToken: token,
+    });
+
+    expect('responseId' in first && 'responseId' in second).toBe(true);
+
+    if ('responseId' in first && 'responseId' in second) {
+      expect(second.responseId).toBe(first.responseId);
+      expect(second.score).toBe(10);
+      expect(second.totalPoints).toBe(10);
+    }
+
+    const rows = await db.select().from(responseSchema).where(eq(responseSchema.quizId, quiz.id));
+
+    expect(rows).toHaveLength(1);
   });
 });

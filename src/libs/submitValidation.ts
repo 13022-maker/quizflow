@@ -22,6 +22,8 @@ export const SubmitSchema = z.object({
   answers: z.record(z.string(), z.union([z.string(), z.array(z.string())])),
   // 考試防作弊：學生離開頁面次數（preventLeave 開啟時才有意義）
   leaveCount: z.number().int().min(0).optional(),
+  // 冪等權杖（前端為每次作答產生並暫存，重送時帶同一個值以防重複寫入）
+  attemptToken: z.string().trim().min(1).max(128).optional(),
   // 防 AI 代答：作答秒數 + 陷阱欄位（見 src/libs/aiSuspicion.ts）
   ...aiGuardFields,
 });

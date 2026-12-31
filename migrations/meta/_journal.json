@@ -428,6 +428,13 @@
       "when": 1798150110220,
       "tag": "20261225_adaptive_tutor_state_variants",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798727100000,
+      "tag": "20261231_response_attempt_token",
+      "breakpoints": true
     }
   ]
 }

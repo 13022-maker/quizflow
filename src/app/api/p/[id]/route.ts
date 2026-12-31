@@ -52,6 +52,7 @@ export async function GET(
 
   const origin = new URL(req.url).origin;
   const html = injectPracticePageConfig(await blobRes.text(), {
+    shareId: id,
     endpoint: `${origin}/api/p/${id}/events`,
     submitEndpoint: `${origin}/api/p/${id}/submit`,
     signupUrl: `${origin}/sign-up?utm_source=practice_page&utm_medium=end_screen&utm_content=share_${id}`,
