@@ -1,5 +1,7 @@
 'use client';
 
+import { useEffect } from 'react';
+
 export default function DashboardError({
   error,
   reset,
@@ -7,11 +9,15 @@ export default function DashboardError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  useEffect(() => {
+    console.error('[dashboard-error]', error);
+  }, [error]);
+
   return (
     <div className="rounded-lg border bg-card p-8 text-center">
       <p className="text-lg font-semibold">載入頁面時發生錯誤</p>
       <p className="mt-2 text-sm text-muted-foreground">
-        {error.message || '未知錯誤，請重新載入頁面'}
+        系統暫時發生問題，請重新載入頁面或稍後再試。
       </p>
       {error.digest && (
         <p className="mt-1 font-mono text-xs text-muted-foreground">

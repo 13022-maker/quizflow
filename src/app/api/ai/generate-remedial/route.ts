@@ -97,7 +97,7 @@ JSON 格式：
     ensureCodeSnippets(result.questions);
     return NextResponse.json(result);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : '補強題生成失敗';
-    return NextResponse.json({ error: msg }, { status: 500 });
+    console.error('[generate-remedial] 失敗', err);
+    return NextResponse.json({ error: '補強題生成失敗，請稍後再試' }, { status: 500 });
   }
 }

@@ -72,7 +72,7 @@ ${questionsText}
     const result = JSON.parse(match[0]);
     return NextResponse.json(result);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : '未知錯誤';
-    return NextResponse.json({ error: `分析失敗：${msg}` }, { status: 500 });
+    console.error('[analyze-weak-points] 失敗', err);
+    return NextResponse.json({ error: '分析失敗，請稍後再試' }, { status: 500 });
   }
 }
