@@ -317,7 +317,7 @@ ${PRACTICE_PAGE_SUBMIT_CSS}
   var N=QUESTIONS.length;
 ${PRACTICE_PAGE_SUBMIT_CLIENT_JS}
   var ONLINE_SUBMIT=!!qfSubmitEndpoint(); /* 只有線上分享版才把成績送回 QuizFlow */
-  var SID=qfUuid(); /* 每次開頁 = 一次作答 session，只存在記憶體；server 用它擋同一次作答重複送出 */
+  var SID; /* 線上分享版會從 localStorage 還原，見下方；離線檔每次開頁重新產生 */
   var sending=false;
 
   /* ---------- state ---------- */
@@ -339,8 +339,72 @@ ${PRACTICE_PAGE_SUBMIT_CLIENT_JS}
   function studentInfoFilled(){
     return classInput.value.trim()!==''&&nameInput.value.trim()!=='';
   }
-  classInput.addEventListener('input', renderQuestion);
-  nameInput.addEventListener('input', renderQuestion);
+  /* ---------- 線上分享版：依 shareId 暫存作答進度；離線下載檔不讀寫 localStorage ---------- */
+  function getShareKey(){
+    var c=window.__QF_PRACTICE__;
+    if(!c) return '';
+    if(c.shareId!==undefined&&c.shareId!==null&&String(c.shareId)) return 'qf_fillblank_practice_v1_'+String(c.shareId);
+    var src=String(c.submitEndpoint||c.endpoint||'');
+    var parts=src.split('/p/');
+    if(parts.length<2) return '';
+    var share=parts[1].split('/')[0].split('?')[0].split('#')[0];
+    return share?'qf_fillblank_practice_v1_'+share:'';
+  }
+  var STORAGE_KEY=getShareKey();
+  function readSaved(){
+    if(!STORAGE_KEY) return null;
+    try{
+      var raw=window.localStorage.getItem(STORAGE_KEY);
+      var v=raw?JSON.parse(raw):null;
+      return v&&typeof v==='object'&&!Array.isArray(v)?v:null;
+    }catch(e){ return null; }
+  }
+  var savedState=readSaved();
+  SID=(savedState&&typeof savedState.sid==='string'&&savedState.sid)?savedState.sid:qfUuid();
+  var submittedResult=null;
+  if(savedState){
+    if(Array.isArray(savedState.answers)&&savedState.answers.length===N){
+      QUESTIONS.forEach(function(q,i){
+        var a=savedState.answers[i];
+        if(!a||typeof a!=='object'||!Array.isArray(a.typed)||a.typed.length!==q.answers.length) return;
+        if(!a.typed.every(function(t){ return typeof t==='string'; })) return;
+        state[i].typed=a.typed.slice();
+        state[i].checked=a.checked===true;
+        state[i].correct=state[i].checked&&a.correct===true;
+        state[i].checkedTyped=typeof a.checkedTyped==='string'?a.checkedTyped:'';
+        state[i].hintUses=(typeof a.hintUses==='number'&&isFinite(a.hintUses)&&a.hintUses>=0)?Math.floor(a.hintUses):0;
+      });
+    }
+    if(typeof savedState.cur==='number'&&savedState.cur>=0&&savedState.cur<N&&Math.floor(savedState.cur)===savedState.cur){
+      cur=savedState.cur;
+    }
+    if(typeof savedState.className==='string') classInput.value=savedState.className;
+    if(typeof savedState.studentName==='string') nameInput.value=savedState.studentName;
+    if(savedState.submitted===true&&savedState.submitResult&&typeof savedState.submitResult==='object'){
+      submittedResult=savedState.submitResult;
+    }
+  }
+  function saveState(){
+    if(!STORAGE_KEY) return;
+    try{
+      /* 另一個分頁已送出時，不要用這個分頁的未送出進度覆蓋已送出紀錄 */
+      var latest=readSaved();
+      if(!submitted&&latest&&latest.submitted===true) return;
+      window.localStorage.setItem(STORAGE_KEY,JSON.stringify({
+        sid:SID,
+        answers:state,
+        cur:cur,
+        className:classInput.value,
+        studentName:nameInput.value,
+        submitted:submitted,
+        submitResult:submittedResult
+      }));
+    }catch(e){}
+  }
+
+  function onStudentInfoInput(){ saveState(); renderQuestion(); }
+  classInput.addEventListener('input', onStudentInfoInput);
+  nameInput.addEventListener('input', onStudentInfoInput);
 
   document.getElementById('totalNum').textContent=N;
 
@@ -422,7 +486,7 @@ ${PRACTICE_PAGE_SUBMIT_CLIENT_JS}
         setTimeout(function(){ warn.className='pastewarn'; },2000);
       });
       input.addEventListener('drop', function(e){ e.preventDefault(); });
-      input.addEventListener('input', function(){ state[cur].typed[bi]=input.value; });
+      input.addEventListener('input', function(){ state[cur].typed[bi]=input.value; saveState(); });
       input.addEventListener('keydown', function(e){
         if(e.key!=='Enter') return;
         e.preventDefault();
@@ -471,18 +535,21 @@ ${PRACTICE_PAGE_SUBMIT_CLIENT_JS}
     /* 每格答案可含 || 別名（中文||English），正規化後任一命中即對；與 server 重算一致 */
     function normAns(v){ return v.normalize('NFKC').replace(/\s+/g,' ').trim().replace(/[。．.!！?？、，,；;：:]+$/,'').toLowerCase(); }
     state[cur].correct=parts.every(function(p,bi){ return p!==''&&q.answers[bi].split('||').some(function(a){ return normAns(a)===normAns(p); }); });
+    saveState();
     renderQuestion();
   }
 
   function doHint(){
     if(submitted) return;
     state[cur].hintUses++;
+    saveState();
     renderQuestion();
   }
 
   function goTo(i){
     if(i<0||i>=N) return;
     cur=i;
+    saveState();
     renderQuestion();
   }
 
@@ -520,6 +587,17 @@ ${PRACTICE_PAGE_SUBMIT_CLIENT_JS}
   });
   confirmOkBtn.addEventListener('click', function(){
     if(submitted||sending) return;
+    var latest=readSaved();
+    if(latest&&latest.submitted===true&&latest.submitResult&&typeof latest.submitResult==='object'){
+      SID=typeof latest.sid==='string'&&latest.sid?latest.sid:SID;
+      if(typeof latest.className==='string') classInput.value=latest.className;
+      if(typeof latest.studentName==='string') nameInput.value=latest.studentName;
+      if(Array.isArray(latest.answers)&&latest.answers.length===N&&latest.answers.every(function(a,i){
+        return a&&Array.isArray(a.typed)&&a.typed.length===QUESTIONS[i].answers.length;
+      })) state=latest.answers;
+      finalizeSubmit(latest.submitResult);
+      return;
+    }
     if(!ONLINE_SUBMIT){ finalizeSubmit(null); return; }
     /* 線上分享版：先送到 server，成功才鎖定；失敗留在確認視窗顯示錯誤，可以再按一次 */
     sending=true;
@@ -544,6 +622,8 @@ ${PRACTICE_PAGE_SUBMIT_CLIENT_JS}
 
   function finalizeSubmit(serverResult){
     submitted=true;
+    submittedResult=serverResult;
+    saveState();
     classInput.disabled=true;
     nameInput.disabled=true;
     confirmOverlay.hidden=true;
@@ -568,7 +648,15 @@ ${PRACTICE_PAGE_SUBMIT_CLIENT_JS}
     resultOverlay.hidden=false;
   }
 
-  renderQuestion();
+  if(submittedResult){
+    finalizeSubmit(submittedResult);
+  }else{
+    saveState();
+    renderQuestion();
+  }
+  if(STORAGE_KEY){
+    window.addEventListener('pagehide',saveState);
+  }
 })();
 </script>
 </body>
