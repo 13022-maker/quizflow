@@ -15,7 +15,7 @@ import { buildCodeSnippetRule } from '@/lib/ai/codeSnippetPrompt';
 import { attachDiagramSvgs } from '@/lib/ai/diagramSvg';
 import { buildNoFigureReferenceRule } from '@/lib/ai/figureReferencePrompt';
 import { buildSingleAnswerRule } from '@/lib/ai/singleAnswerPrompt';
-import { canUseClaude, FREE_AI_UNAVAILABLE_MESSAGE } from '@/lib/ai/textModel';
+import { callFreeFallbacks, canUseClaude, FREE_AI_UNAVAILABLE_MESSAGE } from '@/lib/ai/textModel';
 import { ensureCodeSnippets } from '@/lib/codeBlock';
 import { fetchExistingQuestionStems } from '@/lib/quiz/existingQuestionStems';
 import { buildExistingQuestionsNote, dedupeGeneratedQuestions } from '@/lib/quiz/questionDedup';
@@ -292,7 +292,7 @@ ${questionsExample}
 每種題型各出 ${count} 題，只出勾選的題型，所有文字使用繁體中文。${answerDistNote}${listeningNote}${clozeNote}${diagramNote}${buildCodeSnippetRule()}${buildSingleAnswerRule()}${buildAnswerAliasRule(selectedTypes)}${buildExistingQuestionsNote(existingStems)}${buildNoFigureReferenceRule()}${bloom.promptSuffix}`;
 
   // 主用 Gemini，過載時 fallback Claude
-  let raw: string;
+  let raw = '';
   let usedModel = 'gemini';
 
   try {
@@ -314,71 +314,85 @@ ${questionsExample}
       throw new Error('GEMINI_TRUNCATED');
     }
   } catch (geminiErr) {
-    console.warn('[generate-questions] Gemini 失敗，fallback OpenAI：', geminiErr instanceof Error ? geminiErr.message : geminiErr);
+    console.warn('[generate-questions] Gemini 失敗，先走免費備援（OpenRouter :free → Gemini Flash-Lite）：', geminiErr instanceof Error ? geminiErr.message : geminiErr);
 
-    // Gemini 失敗 → fallback OpenAI
-    console.warn('[generate-questions] Gemini 過載，fallback OpenAI');
-    usedModel = 'openai';
-    const openaiKey = process.env.OPENAI_API_KEY;
-    if (!openaiKey) {
-      return NextResponse.json({ error: 'AI 備援服務未設定（缺少 OPENAI_API_KEY）' }, { status: 503 });
-    }
+    // 主力截斷時 raw 可能已塞入不完整文字，先清空，避免誤判免費層已成功
+    raw = '';
+
+    // 免費備援層（沒設 OPENROUTER_API_KEY 時只試 Flash-Lite；全失敗才往付費層）
     try {
-      const openaiRes = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${openaiKey}` },
-        body: JSON.stringify({
-          model: 'gpt-6-luna',
-          reasoning_effort: 'none',
-          messages: [{ role: 'user', content: prompt }],
-          max_completion_tokens: 8192,
-          response_format: { type: 'json_object' },
-        }),
-      });
-      if (!openaiRes.ok) {
-        const errBody = await openaiRes.text();
-        throw new Error(`OpenAI ${openaiRes.status}: ${errBody.slice(0, 200)}`);
-      }
-      const openaiData = await openaiRes.json();
-      raw = openaiData.choices?.[0]?.message?.content ?? '';
-    } catch (openaiErr) {
-      console.error('[generate-questions] OpenAI fallback 失敗，嘗試 Claude：', openaiErr);
+      const free = await callFreeFallbacks({ prompt, json: true, maxTokens: 16384 }, geminiErr);
+      raw = free.text;
+      usedModel = free.usedModel;
+    } catch {
+      // 免費層全失敗，往下走原付費備援鏈，錯誤訊息維持原行為
+    }
 
-      // OpenAI 也失敗 → 第三備援 Claude（成本閘門：只有 Pro 才能用到 Claude）
-      if (!(await canUseClaude())) {
-        return NextResponse.json({ error: FREE_AI_UNAVAILABLE_MESSAGE }, { status: 503 });
+    if (!raw) {
+    // Gemini 失敗 → fallback OpenAI
+      console.warn('[generate-questions] Gemini 過載，fallback OpenAI');
+      usedModel = 'openai';
+      const openaiKey = process.env.OPENAI_API_KEY;
+      if (!openaiKey) {
+        return NextResponse.json({ error: 'AI 備援服務未設定（缺少 OPENAI_API_KEY）' }, { status: 503 });
       }
-      const anthropicKey = process.env.ANTHROPIC_API_KEY;
-      if (!anthropicKey) {
-        const msg = openaiErr instanceof Error ? openaiErr.message : '未知錯誤';
-        return NextResponse.json({ error: `AI 命題失敗：${msg}` }, { status: 500 });
-      }
-
-      usedModel = 'claude';
       try {
-        const claudeRes = await fetch('https://api.anthropic.com/v1/messages', {
+        const openaiRes = await fetch('https://api.openai.com/v1/chat/completions', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': anthropicKey,
-            'anthropic-version': '2023-06-01',
-          },
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${openaiKey}` },
           body: JSON.stringify({
-            model: 'claude-sonnet-4-6',
-            max_tokens: 4096,
+            model: 'gpt-6-luna',
+            reasoning_effort: 'none',
             messages: [{ role: 'user', content: prompt }],
+            max_completion_tokens: 8192,
+            response_format: { type: 'json_object' },
           }),
         });
-        if (!claudeRes.ok) {
-          const errBody = await claudeRes.text();
-          throw new Error(`Claude ${claudeRes.status}: ${errBody.slice(0, 200)}`);
+        if (!openaiRes.ok) {
+          const errBody = await openaiRes.text();
+          throw new Error(`OpenAI ${openaiRes.status}: ${errBody.slice(0, 200)}`);
         }
-        const claudeData = await claudeRes.json();
-        raw = claudeData.content?.[0]?.text ?? '';
-      } catch (claudeErr) {
-        const msg = claudeErr instanceof Error ? claudeErr.message : '未知錯誤';
-        console.error('[generate-questions] Claude 第三備援也失敗：', claudeErr);
-        return NextResponse.json({ error: `AI 命題失敗：${msg}` }, { status: 500 });
+        const openaiData = await openaiRes.json();
+        raw = openaiData.choices?.[0]?.message?.content ?? '';
+      } catch (openaiErr) {
+        console.error('[generate-questions] OpenAI fallback 失敗，嘗試 Claude：', openaiErr);
+
+        // OpenAI 也失敗 → 第三備援 Claude（成本閘門：只有 Pro 才能用到 Claude）
+        if (!(await canUseClaude())) {
+          return NextResponse.json({ error: FREE_AI_UNAVAILABLE_MESSAGE }, { status: 503 });
+        }
+        const anthropicKey = process.env.ANTHROPIC_API_KEY;
+        if (!anthropicKey) {
+          const msg = openaiErr instanceof Error ? openaiErr.message : '未知錯誤';
+          return NextResponse.json({ error: `AI 命題失敗：${msg}` }, { status: 500 });
+        }
+
+        usedModel = 'claude';
+        try {
+          const claudeRes = await fetch('https://api.anthropic.com/v1/messages', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-api-key': anthropicKey,
+              'anthropic-version': '2023-06-01',
+            },
+            body: JSON.stringify({
+              model: 'claude-sonnet-4-6',
+              max_tokens: 4096,
+              messages: [{ role: 'user', content: prompt }],
+            }),
+          });
+          if (!claudeRes.ok) {
+            const errBody = await claudeRes.text();
+            throw new Error(`Claude ${claudeRes.status}: ${errBody.slice(0, 200)}`);
+          }
+          const claudeData = await claudeRes.json();
+          raw = claudeData.content?.[0]?.text ?? '';
+        } catch (claudeErr) {
+          const msg = claudeErr instanceof Error ? claudeErr.message : '未知錯誤';
+          console.error('[generate-questions] Claude 第三備援也失敗：', claudeErr);
+          return NextResponse.json({ error: `AI 命題失敗：${msg}` }, { status: 500 });
+        }
       }
     }
   }

@@ -5,7 +5,11 @@
  *       免費 / 未登入 / 無 auth context（學生端、CLI）→ 直接 Gemini，**永遠不會用到 Claude**
  *       （成本閘門見 canUseClaude；2026-11 前曾在 Gemini 失敗時補打 Claude，已移除）；
  *       Gemini 本身失敗（含 Gemini 帳號 key pool 都試過）會先補打 Grok；
- *       Claude／Gemini／Grok 全部（含各自備用帳號）都失敗，最後補打 OpenAI（gpt-6-luna，reasoning_effort: 'none'）。
+ *       Claude／Gemini／Grok 全部（含各自備用帳號）都失敗，先走兩層免費備援
+ *       （OpenRouter :free 模型 → Gemini Flash-Lite，見 callFreeFallbacks），
+ *       最後才補打付費的 OpenAI（gpt-6-luna，reasoning_effort: 'none'）當最後防線。
+ *       免費層沒設 OPENROUTER_API_KEY 就跳過 OpenRouter 那層；Flash-Lite 用既有
+ *       GEMINI_API_KEY（免費層額度與主力模型分開計算），金鑰本身無效時跳過。
  * 每個 provider 內部還有一層帳號 key pool（見 getApiKeyPool）：主帳號額度用完
  * （單一帳號的限流/超額），會換下一組備用帳號的 key 重試，不會直接判定整個
  * provider 都不能用。備用帳號 key 放在 ANTHROPIC_API_KEY_BACKUP／
@@ -259,11 +263,88 @@ async function callOpenAI(opts: GenerateAITextOptions, apiKey: string): Promise<
   return callOpenAICompatible(opts, apiKey, 'https://api.openai.com/v1', 'gpt-6-luna', true);
 }
 
+/**
+ * OpenRouter 免費模型預設值（2026-12-31 查證當時 :free 名單）：
+ * z-ai/glm-5.3:free 中文能力佳、支援 structured outputs、1M context。
+ * 免費名單會輪替（模型可能下架），可用 OPENROUTER_FREE_MODEL 環境變數換掉，
+ * 不用改程式；下架時這一層會失敗並自動往下一層走，不會卡死整次生成。
+ */
+export const DEFAULT_OPENROUTER_FREE_MODEL = 'z-ai/glm-5.3:free';
+
+/** 解析 OpenRouter 免費模型 ID：環境變數有設（非空白）就用它，否則用預設（純函式，可測） */
+export function resolveOpenRouterFreeModel(envValue: string | undefined): string {
+  return envValue?.trim() || DEFAULT_OPENROUTER_FREE_MODEL;
+}
+
+/**
+ * Gemini Flash-Lite 備援模型預設值：gemini-3.1-flash-lite。
+ * 選 3.1 而非 3.5 的原因：主力 gemini-2.5-flash 自 2026-12-01 起已被 Google
+ * 路由到 gemini-3.5-flash-lite，拿 3.5 當備援等於同模型、同額度桶，主力因額度
+ * 失敗時備援也會一起失敗；3.1-flash-lite 免費層額度獨立（約 500 次/日）才是
+ * 真正的第二條路。3.1 預計 2027-05-07 停用，屆時用 GEMINI_FLASH_LITE_MODEL
+ * 環境變數換成當時等效模型即可，不用改程式。
+ */
+export const DEFAULT_GEMINI_FLASH_LITE_MODEL = 'gemini-3.1-flash-lite';
+
+/** 解析 Gemini Flash-Lite 備援模型 ID（純函式，可測） */
+export function resolveGeminiFlashLiteModel(envValue: string | undefined): string {
+  return envValue?.trim() || DEFAULT_GEMINI_FLASH_LITE_MODEL;
+}
+
+/**
+ * 主力失敗後要不要跳過 Gemini Flash-Lite 備援（純函式，可測）。
+ * Flash-Lite 用的是同一把 GEMINI_API_KEY：金鑰本身無效/權限問題（401/403、
+ * API_KEY_INVALID 等）換模型也救不回來，跳過省一次無意義呼叫；
+ * 429 額度錯誤不跳過——Flash-Lite 免費層額度與主力模型分開計算，還有機會成功；
+ * 其他錯誤（過載、截斷、格式錯誤等）也不跳過，換個模型重出正是備援的用途。
+ */
+export function shouldSkipGeminiFlashLite(err: unknown): boolean {
+  const status = (err as { status?: number; code?: number } | null)?.status
+    ?? (err as { code?: number } | null)?.code;
+  if (status === 401 || status === 403) {
+    return true;
+  }
+  const message = err instanceof Error ? err.message : String(err ?? '');
+  return /API_KEY_INVALID|API key not valid|PERMISSION_DENIED|API key expired/i.test(message);
+}
+
+/**
+ * 驗證文字是否為可解析的 JSON（容忍前後雜訊，抽第一個 {...} 區塊解析，
+ * 與各 route 既有解析方式一致）。純函式，可測。
+ * 免費模型偶爾回 markdown 或說明文字，格式不合要往下一層 fallback，
+ * 不要讓整次命題直接失敗，所以備援層在回傳前先過這一關。
+ */
+export function isParseableJsonText(text: string): boolean {
+  const match = text.match(/\{[\s\S]*\}/);
+  if (!match) {
+    return false;
+  }
+  try {
+    JSON.parse(match[0]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function callOpenRouter(opts: GenerateAITextOptions, apiKey: string): Promise<string> {
+  return callOpenAICompatible(
+    opts,
+    apiKey,
+    'https://openrouter.ai/api/v1',
+    resolveOpenRouterFreeModel(process.env.OPENROUTER_FREE_MODEL),
+  );
+}
+
 async function callGrok(opts: GenerateAITextOptions, apiKey: string): Promise<string> {
   return callOpenAICompatible(opts, apiKey, 'https://api.x.ai/v1', 'grok-4-fast');
 }
 
-async function callGemini(opts: GenerateAITextOptions, apiKey: string): Promise<string> {
+async function callGeminiModel(
+  opts: GenerateAITextOptions,
+  apiKey: string,
+  model: string,
+): Promise<string> {
   const gemini = new GoogleGenAI({ apiKey });
   // Gemini 無獨立 system 欄位使用習慣（比照本專案既有寫法），前綴到 prompt
   const fullPrompt = opts.system ? `${opts.system}\n\n---\n\n${opts.prompt}` : opts.prompt;
@@ -272,13 +353,14 @@ async function callGemini(opts: GenerateAITextOptions, apiKey: string): Promise<
     { text: fullPrompt },
   ];
   const response = await gemini.models.generateContent({
-    model: 'gemini-2.5-flash',
+    model,
     contents: [{ role: 'user', parts }],
     config: {
       maxOutputTokens: opts.maxTokens ?? 4096,
       ...(opts.json ? { responseMimeType: 'application/json' } : {}),
-      // 關掉 thinking 讓 token 全給輸出（比照 generate-questions）
-      thinkingConfig: { thinkingBudget: 0 },
+      // 關掉 thinking 讓 token 全給輸出（比照 generate-questions）；
+      // 只有主力 2.5 系列吃 thinkingBudget，3.x Flash-Lite 不帶這個參數避免 400
+      ...(model === 'gemini-2.5-flash' ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
     },
   });
   const text = response.text ?? '';
@@ -292,24 +374,90 @@ async function callGemini(opts: GenerateAITextOptions, apiKey: string): Promise<
   return text;
 }
 
+async function callGemini(opts: GenerateAITextOptions, apiKey: string): Promise<string> {
+  return callGeminiModel(opts, apiKey, 'gemini-2.5-flash');
+}
+
+export type AIUsedModel = 'claude' | 'gemini' | 'grok' | 'openrouter' | 'gemini-flash-lite' | 'openai';
+
+/**
+ * 兩層免費備援：OpenRouter :free 模型 → Gemini Flash-Lite。
+ * 在付費備援 gpt-6-luna 之前呼叫；任一層成功就回傳，全部失敗/跳過就 throw
+ * 最後一個錯誤（呼叫端決定要不要再退到付費層，錯誤訊息不由這裡決定）。
+ *
+ * 規則：
+ * - OPENROUTER_API_KEY 沒設 → 跳過 OpenRouter 層（行為與加此層之前相同）。
+ *   免費層每天 50 次、失敗也算次數，所以只打一次、不重試、不做 key pool。
+ *   有多模態素材（media）時也跳過：免費模型對 PDF/圖片支援不一，交給下一層。
+ * - Gemini Flash-Lite 用既有 GEMINI_API_KEY（含備用帳號 pool）；主力失敗原因是
+ *   金鑰無效/權限（shouldSkipGeminiFlashLite）就跳過，429 額度錯誤仍試
+ *   （額度桶獨立）。這一層也不重試，避免主力已耗掉的時間再疊加。
+ * - opts.json 時回傳前驗證可解析 JSON，格式不合視為該層失敗往下走。
+ */
+export async function callFreeFallbacks(
+  opts: GenerateAITextOptions,
+  primaryErr: unknown,
+): Promise<{ text: string; usedModel: 'openrouter' | 'gemini-flash-lite' }> {
+  let lastErr: unknown = primaryErr;
+
+  const openrouterKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (openrouterKey && !opts.media?.length) {
+    try {
+      const text = await callOpenRouter(opts, openrouterKey);
+      if (opts.json && !isParseableJsonText(text)) {
+        throw new Error('OpenRouter 免費模型回傳非 JSON');
+      }
+      return { text, usedModel: 'openrouter' };
+    } catch (err) {
+      lastErr = err;
+      console.warn('[textModel] OpenRouter 免費備援失敗，往下一層：', err instanceof Error ? err.message : err);
+    }
+  }
+
+  const geminiKeys = getApiKeyPool(process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_BACKUP);
+  if (geminiKeys.length > 0 && !shouldSkipGeminiFlashLite(primaryErr)) {
+    try {
+      const model = resolveGeminiFlashLiteModel(process.env.GEMINI_FLASH_LITE_MODEL);
+      const text = await callWithKeyPool(geminiKeys, key => callGeminiModel(opts, key, model));
+      if (opts.json && !isParseableJsonText(text)) {
+        throw new Error('Gemini Flash-Lite 回傳非 JSON');
+      }
+      return { text, usedModel: 'gemini-flash-lite' };
+    } catch (err) {
+      lastErr = err;
+      console.warn('[textModel] Gemini Flash-Lite 免費備援失敗，往下一層：', err instanceof Error ? err.message : err);
+    }
+  }
+
+  throw lastErr;
+}
+
 /**
  * 統一文字生成入口：Claude／Gemini（Gemini 失敗會先試 Grok，見
- * generateWithClaudeAndGemini／callGeminiThenGrok）都失敗時，補打 OpenAI
- * （`gpt-6-luna`）當最後一道防線，全部 provider 都沒設定/都失敗才 throw。
+ * generateWithClaudeAndGemini／callGeminiThenGrok）都失敗時，先走兩層免費備援
+ * （callFreeFallbacks：OpenRouter :free → Gemini Flash-Lite），還失敗才補打
+ * 付費 OpenAI（`gpt-6-luna`）當最後一道防線，全部都沒設定/都失敗才 throw。
+ * 全鏈失敗時拋出的錯誤與加免費層之前一致：沒設 OPENAI_API_KEY 拋主力錯誤，
+ * 有設則拋 OpenAI 的錯誤（免費層錯誤只記 log，不改變對外錯誤訊息）。
  * OpenAI 一樣支援 OPENAI_API_KEY_BACKUP 多帳號 key pool。這一層不分 forceGemini／
  * 付費與否，是全域最後手段，避免主要 provider 剛好同時撞額度時整個生成失敗。
  */
 export async function generateAIText(
   opts: GenerateAITextOptions,
-): Promise<{ text: string; usedModel: 'claude' | 'gemini' | 'grok' | 'openai' }> {
+): Promise<{ text: string; usedModel: AIUsedModel }> {
   try {
     return await generateWithClaudeAndGemini(opts);
   } catch (err) {
+    try {
+      return await callFreeFallbacks(opts, err);
+    } catch {
+      // 免費層全失敗/全跳過：往下走付費最後防線，錯誤處理維持原行為
+    }
     const openaiKeys = getApiKeyPool(process.env.OPENAI_API_KEY, process.env.OPENAI_API_KEY_BACKUP);
     if (openaiKeys.length === 0) {
       throw err;
     }
-    console.warn('[textModel] Claude／Gemini（含各自備用帳號）皆失敗，fallback OpenAI 最後防線：', err instanceof Error ? err.message : err);
+    console.warn('[textModel] Claude／Gemini（含各自備用帳號）與免費備援皆失敗，fallback OpenAI 最後防線：', err instanceof Error ? err.message : err);
     const text = await callWithKeyPool(openaiKeys, key => withAIRetry(() => callOpenAI(opts, key)));
     return { text, usedModel: 'openai' };
   }
